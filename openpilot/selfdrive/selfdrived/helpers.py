@@ -29,7 +29,7 @@ class ExcessiveActuationCheck:
     # longitudinal
     accel_calibrated = calibrated_pose.acceleration.x
     self._long_engaged_counter = self._long_engaged_counter + 1 if sm['carControl'].longActive else 0
-    excessive_long_actuation = self._long_engaged_counter > MIN_ENGAGE_BUFFER and (accel_calibrated > ACCEL_MAX * 2 or accel_calibrated < ACCEL_MIN * 2)
+    excessive_long_actuation = self._long_engaged_counter > MIN_ENGAGE_BUFFER and ((not CS.gasPressed and accel_calibrated > ACCEL_MAX * 2) or accel_calibrated < ACCEL_MIN * 2)
 
     # lateral
     yaw_rate = calibrated_pose.angular_velocity.yaw
