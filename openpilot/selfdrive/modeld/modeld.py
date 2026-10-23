@@ -253,7 +253,7 @@ def main(demo=False):
   cloudlog.warning("modeld init")
 
   # a cable is a chestnut on its way, unless a USB host is on it
-  CHESTNUT = chestnut_compiled() and (chestnut_present() or ((cable_connected() and not jetlink_adapter.link_on()) and not usb_host_connected()))
+  CHESTNUT = chestnut_compiled() and (chestnut_present() or (jetlink_adapter.chestnut_cable()) and not usb_host_connected())
   if CHESTNUT:
     from tinygrad.runtime.ops_amd import AMDDevice
     AMDDevice.wait_timeout_ms = 3000
