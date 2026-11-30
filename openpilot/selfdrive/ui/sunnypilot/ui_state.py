@@ -101,7 +101,7 @@ class UIStateSP:
   def _jetlink_state(self, view):
     """ChestnutState for the link: progress and the records offroad, modelV2 and acceleratorState onroad"""
     from openpilot.selfdrive.ui.ui_state import ChestnutState  # defined by the class that mixes this in
-    model_seen = self.sm.recv_frame["modelV2"] > self.started_frame
+    model_seen = self.received_since_started("modelV2")
     running_big = self.sm.alive["modelV2"] and self.sm["modelV2"].big
     return ChestnutState(view.icon(self.started, model_seen, running_big, self._accelerator_state_name))
 
