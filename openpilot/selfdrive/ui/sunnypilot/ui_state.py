@@ -292,7 +292,7 @@ class UIStateSP:
     on turns ADB off, and the developer panels gray its toggle out. Here, not
     in the panels, so a link set from sunnylink counts too. jetlink's owner
     retries the port in seconds while ADB's gadget still holds it."""
-    self.adb_blocked = self.jetlink is not None and self.jetlink.enabled
+    self.adb_blocked = self.jetlink is not None and self.jetlink.holds_port
     if self.adb_blocked and self.params.get_bool("AdbEnabled"):
       self.params.put_bool("AdbEnabled", False, block=True)
 

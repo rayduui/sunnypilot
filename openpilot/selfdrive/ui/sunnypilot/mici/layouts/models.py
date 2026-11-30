@@ -13,7 +13,8 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, Bi
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_selected_bundle
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl, BigMultiToggle
 from openpilot.selfdrive.ui.ui_state import ui_state, device
-from openpilot.selfdrive.ui.sunnypilot.accelerator_link import LINK_MODES, LINK_PARAM, link_mode, link_toggle_meaningful
+from openpilot.selfdrive.ui.sunnypilot.accelerator_link import link_mode, link_toggle_meaningful
+from openpilot.sunnypilot.jetlink_adapter import KEYS, PANEL_MODES
 from openpilot.selfdrive.ui.sunnypilot.model_info import (active_source, big_model_note, big_model_progress, big_model_state,
                                                            bundles_for_source, carrying_model, default_model_name,
                                                            model_cache_size_mb, model_info, queued_name, refresh_in_progress,
@@ -35,28 +36,29 @@ class AcceleratorLinkToggle(BigMultiToggle):
   the model buttons beside it: jetlink switches the link only parked."""
 
   def __init__(self):
-    super().__init__(tr("jetlink"), [tr(LINK_MODE_LABELS[m]) for m in LINK_MODES])
+    super().__init__(tr("jetlink"), [tr(LINK_MODE_LABELS[m]) for m in PANEL_MODES])
     self._mode = link_mode()
     self._show()
     self.set_enabled(lambda: ui_state.is_offroad())
 
   def _show(self) -> None:
-    value = self._options[LINK_MODES.index(self._mode)]
+    value = self._options[PANEL_MODES.index(self._mode)] if self._mode in PANEL_MODES else self._mode
     if value != self.get_value():
       self.set_value(value)
 
   def _handle_mouse_release(self, mouse_pos) -> None:
     BigButton._handle_mouse_release(self, mouse_pos)
     if self.enabled:
-      self._mode = LINK_MODES[(LINK_MODES.index(self._mode) + 1) % len(LINK_MODES)]
-      ui_state.params.put(LINK_PARAM, LINK_MODES.index(self._mode), block=True)
+      next_idx = (PANEL_MODES.index(self._mode) + 1) % len(PANEL_MODES) if self._mode in PANEL_MODES else 0
+      self._mode = PANEL_MODES[next_idx]
+      ui_state.params.put(KEYS.link, next_idx, block=True)
     self._show()
 
   def _draw_content(self, btn_y: float) -> None:
     BigButton._draw_content(self, btn_y)
     x = self._rect.x + self._rect.width - self._txt_enabled_toggle.width
-    for i in range(len(LINK_MODES)):
-      self._draw_pill(x, btn_y + 35 * i, LINK_MODES[i] == self._mode)
+    for i in range(len(PANEL_MODES)):
+      self._draw_pill(x, btn_y + 35 * i, PANEL_MODES[i] == self._mode)
 
   def refresh(self) -> None:
     self._mode = link_mode()
