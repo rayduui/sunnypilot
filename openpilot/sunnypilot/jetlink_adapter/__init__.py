@@ -38,8 +38,12 @@ API = 4
 OWNER = 'jetlinkd'
 
 # the Jetlink setting, stored as an index: jetlink.openpilot.MODES,
-# written out so the panels build the setting without a jetlink checkout
-MODES = ('off', 'usb', 'ios')
+# written out so the panels build the setting without a jetlink checkout.
+# wifi (3) is set over SSH only, for testing, so the panels offer the rest
+MODES = ('off', 'usb', 'ios', 'wifi')
+PANEL_MODES = MODES[:3]
+# the modes that hold the comma's USB port, as jetlink.openpilot.interface.PORT_MODES
+PORT_MODES = ('usb', 'ios')
 
 # and catalog are the model manager's big-model slot and catalog
 # (models.helpers.ACTIVE_BUNDLE_KEYS['chestnut'] and ModelFetcher's cache), and
@@ -68,24 +72,36 @@ def _params_dir() -> Path:
   return Path(root) / os.environ.get('OPENPILOT_PREFIX', 'd')
 
 
-def link_on() -> bool:
-  """Is the Jetlink setting on? As jetlink reads it, a file, so that a jetlink
-  this build cannot use tells only someone who turned the link on."""
+def _link_mode() -> str:
+  """The Jetlink setting, one of MODES, as jetlink reads it: a file, so it
+  works with no jetlink at all. Unset or unreadable is 'off'."""
   try:
-    return 0 < int((_params_dir() / KEYS.link).read_bytes()) < len(MODES)
+    index = int((_params_dir() / KEYS.link).read_bytes())
   except (OSError, ValueError):
-    return False
+    return 'off'
+  return MODES[index] if 0 <= index < len(MODES) else 'off'
+
+
+def link_on() -> bool:
+  """Is the Jetlink setting on? So that a jetlink this build cannot use tells
+  only someone who turned the link on."""
+  return _link_mode() != 'off'
+
+
+def link_holds_port() -> bool:
+  """Does the Jetlink setting hold the comma's USB port? Over Wi-Fi it does not."""
+  return _link_mode() in PORT_MODES
 
 
 def chestnut_cable(connected: bool | None = None) -> bool:
   """A cable on the port, for modeld's and the UI's chestnut guess: `connected`,
   or the port read now. A Jetson or an iPhone on the port is a cable too, so it
-  counts only while Jetlink is off (jetlink docs/porting.md), and a USB host (a PC, the
-  UP in CI) never is."""
+  counts only while Jetlink holds no port (off or Wi-Fi; jetlink docs/porting.md), and a
+  USB host (a PC, the UP in CI) never is."""
   from openpilot.common.hardware.usb import cable_connected, usb_host_connected
   if connected is None:
     connected = cable_connected()
-  return connected and not link_on() and not usb_host_connected()
+  return connected and not link_holds_port() and not usb_host_connected()
 
 
 @functools.cache
@@ -138,6 +154,28 @@ def _adapter_class():
       # steers again on its own
       return bool(sm['carControl'].enabled or sm['carControlSP'].mads.enabled)
 
+    def camera_clients(self):
+      # jetlink's own VisionIPC clients for the cameras the model reads, (main, extra)
+      # as modeld pairs them: with them it warps a frame as soon as the rows its crop
+      # reads are in the buffer, before camerad publishes it (jetlink.openpilot.ahead)
+      import time
+      from msgq.visionipc import VisionIpcClient
+      from openpilot.cereal.visionipc import VisionStreamType
+      available = VisionIpcClient.available_streams('camerad', False)
+      if not available:
+        return None
+      kinds = [VisionStreamType.VISION_STREAM_WIDE_ROAD]
+      if VisionStreamType.VISION_STREAM_NARROW_ROAD in available:
+        kinds.insert(0, VisionStreamType.VISION_STREAM_NARROW_ROAD)
+      clients = [VisionIpcClient('camerad', kind, True) for kind in kinds]
+      end = time.monotonic() + 5.0
+      for client in clients:
+        while not client.connect(False):
+          if time.monotonic() > end:
+            return None
+          time.sleep(0.05)
+      return clients[0], clients[-1]
+
   return Adapter
 
 
@@ -175,6 +213,31 @@ def hooks():
     return _hooks
 
 
+def _patch_qcom_make_coherent() -> None:
+  """tinygrad moved QCOMDevice._gpu_alloc/_gpu_free onto dev.iface (KGSLIface.alloc/free).
+  Compat shim for jetlink.openpilot.warp.make_coherent until upstream jetlink updates."""
+  import jetlink.openpilot.warp as jw
+  if getattr(jw.make_coherent, '_qcom_iface_patched', False):
+    return
+  orig = jw.make_coherent
+
+  def make_coherent(out) -> None:
+    from tinygrad.device import Device
+    dev = Device[out.device]
+    if hasattr(dev, '_gpu_alloc'):
+      orig(out)
+      return
+    mem = dev.iface.alloc(out.nbytes, flags=jw.COHERENT_WRITEBACK)
+    if mem.meta[0].flags & jw.COHERENT_WRITEBACK != jw.COHERENT_WRITEBACK:
+      dev.iface.free(mem)
+      raise RuntimeError(f"the GPU driver kept back IO-coherent memory (flags {mem.meta[0].flags:#x})")
+    out.deallocate()
+    out.allocate(opaque=mem)
+
+  make_coherent._qcom_iface_patched = True  # type: ignore[attr-defined]
+  jw.make_coherent = make_coherent
+
+
 def _guard():
   # inside a function, so a jetlink that fails to import lands here too
   try:
@@ -182,6 +245,7 @@ def _guard():
     if getattr(jetlink, '__file__', None) is None:
       return _Off()   # an empty jetlink_repo, which Python takes for a namespace package
     from jetlink.openpilot.hooks import Hooks
+    _patch_qcom_make_coherent()
   except ModuleNotFoundError as e:
     if e.name == 'jetlink':
       return _Off()   # no checkout: the link does not exist on this device
