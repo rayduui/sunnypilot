@@ -57,6 +57,22 @@ class CruiseLayout(Widget):
       description=tr("Use map data to estimate the appropriate speed to drive through turns ahead."),
       param="SmartCruiseControlMap")
 
+    self.accel_boost_map_mode_toggle = toggle_item_sp(
+      title=tr("Acceleration Boost - Map Mode"),
+      description=tr("Only enable Acceleration Boost on roads with a speed limit at or above the configured minimum."),
+      param="AccelBoostMapMode",
+      callback=self._on_accel_boost_map_mode_toggle)
+
+    self.accel_boost_map_min_speed_option = option_item_sp(
+      param="AccelBoostMapMinSpeed",
+      title=lambda: tr("Acceleration Boost Map - Min Speed"),
+      min_value=20,
+      max_value=120,
+      value_change_step=5,
+      description=lambda: tr("Minimum road speed limit to allow Acceleration Boost in Map mode."),
+      label_callback=lambda speed: f'{speed} {"km/h" if ui_state.is_metric else "mph"}',
+    )
+
     self.custom_acc_toggle = toggle_item_sp(
       title=tr("Custom ACC Speed Increments"),
       description="",
@@ -86,6 +102,8 @@ class CruiseLayout(Widget):
       self.icbm_toggle,
       self.scc_v_toggle,
       self.scc_m_toggle,
+      self.accel_boost_map_mode_toggle,
+      self.accel_boost_map_min_speed_option,
       self.custom_acc_toggle,
       self.custom_acc_short_increment,
       self.custom_acc_long_increment,
@@ -103,6 +121,7 @@ class CruiseLayout(Widget):
     self._set_current_panel(PanelType.CRUISE)
     self._scroller.show_event()
     self.icbm_toggle.show_description(True)
+    self.accel_boost_map_mode_toggle.show_description(True)
     self.custom_acc_toggle.show_description(True)
 
   def _set_current_panel(self, panel: PanelType):
@@ -136,6 +155,9 @@ class CruiseLayout(Widget):
           self.icbm_toggle.set_description(new_desc)
           self.icbm_toggle.show_description(True)
 
+      self.accel_boost_map_mode_toggle.action_item.set_enabled(has_long)
+      self.accel_boost_map_min_speed_option.action_item.set_enabled(has_long)
+
       if has_long or has_icbm:
         self.custom_acc_toggle.action_item.set_enabled(((has_long and not ui_state.CP.pcmCruise) or has_icbm) and ui_state.is_offroad())
         self.scc_v_toggle.action_item.set_enabled(True)
@@ -152,6 +174,8 @@ class CruiseLayout(Widget):
       has_icbm = has_long = False
       self.icbm_toggle.action_item.set_enabled(False)
       self.icbm_toggle.set_description(tr(ONROAD_ONLY_DESCRIPTION))
+      self.accel_boost_map_mode_toggle.action_item.set_enabled(False)
+      self.accel_boost_map_min_speed_option.action_item.set_enabled(False)
 
     show_custom_acc_desc = False
 
@@ -176,9 +200,14 @@ class CruiseLayout(Widget):
         self.custom_acc_toggle.show_description(True)
 
     self._on_custom_acc_toggle(self.custom_acc_toggle.action_item.get_state())
+    self._on_accel_boost_map_mode_toggle(self.accel_boost_map_mode_toggle.action_item.get_state())
 
   def _on_custom_acc_toggle(self, state):
     self.custom_acc_short_increment.set_visible(state)
     self.custom_acc_long_increment.set_visible(state)
     self.custom_acc_short_increment.action_item.set_enabled(self.custom_acc_toggle.action_item.enabled)
     self.custom_acc_long_increment.action_item.set_enabled(self.custom_acc_toggle.action_item.enabled)
+
+  def _on_accel_boost_map_mode_toggle(self, state):
+    self.accel_boost_map_min_speed_option.set_visible(state)
+    self.accel_boost_map_min_speed_option.action_item.set_enabled(self.accel_boost_map_mode_toggle.action_item.enabled)
