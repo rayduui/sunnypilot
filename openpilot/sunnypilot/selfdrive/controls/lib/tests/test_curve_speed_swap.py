@@ -10,17 +10,17 @@ from openpilot.common.parameterized import parameterized
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 
-from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
+from openpilot.sunnypilot.selfdrive.controls.lib.curve_speed import CurveSpeedSP
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP, NoCurveSpeed
 
 
 def _planner(vision_enabled: bool, openpilot_longitudinal: bool):
   return SimpleNamespace(scc=SimpleNamespace(vision=SimpleNamespace(enabled=vision_enabled)),
-                         openpilot_longitudinal=openpilot_longitudinal, curve_speed=CurveSpeed(DT_MDL), dt=DT_MDL)
+                         openpilot_longitudinal=openpilot_longitudinal, curve_speed=CurveSpeedSP(DT_MDL), dt=DT_MDL)
 
 
 class TestCurveSpeedSwap(OpenpilotTestCase):
-  @parameterized.expand([(True, True, NoCurveSpeed), (True, False, CurveSpeed), (False, True, CurveSpeed), (False, False, CurveSpeed)])
+  @parameterized.expand([(True, True, NoCurveSpeed), (True, False, CurveSpeedSP), (False, True, CurveSpeedSP), (False, False, CurveSpeedSP)])
   def test_swap(self, vision_enabled, openpilot_longitudinal, expected):
     planner = _planner(vision_enabled, openpilot_longitudinal)
     LongitudinalPlannerSP._update_curve_speed(planner)
@@ -31,12 +31,12 @@ class TestCurveSpeedSwap(OpenpilotTestCase):
     LongitudinalPlannerSP._update_curve_speed(planner)
     self.assertEqual(planner.curve_speed.update(None, 0.0), 0.0)
 
-  def test_toggle_back_restores_upstream(self):
+  def test_toggle_back_restores_curve_speed_sp(self):
     planner = _planner(True, True)
     LongitudinalPlannerSP._update_curve_speed(planner)
     planner.scc.vision.enabled = False
     LongitudinalPlannerSP._update_curve_speed(planner)
-    self.assertIsInstance(planner.curve_speed, CurveSpeed)
+    self.assertIsInstance(planner.curve_speed, CurveSpeedSP)
 
   def test_keeps_instance_when_unchanged(self):
     planner = _planner(False, True)

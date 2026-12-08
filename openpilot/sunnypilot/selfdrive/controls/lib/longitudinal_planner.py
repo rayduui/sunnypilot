@@ -10,8 +10,8 @@ from opendbc.car import structs
 from openpilot.common.constants import CV
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
-from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.accel_boost import AccelBoostMapGated
+from openpilot.sunnypilot.selfdrive.controls.lib.curve_speed import CurveSpeedSP
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
@@ -94,10 +94,11 @@ class LongitudinalPlannerSP:
       self.accel_boost = AccelBoostMapGated(dt=self.dt)
 
   def _update_curve_speed(self) -> None:
-    # with Smart Cruise Control vision on, curve slowdown is its job, not upstream's e2e curve offset
+    # with Smart Cruise Control vision on, curve slowdown is its job, not curve speed offset
     scc_curves = self.scc.vision.enabled and self.openpilot_longitudinal
-    if scc_curves != isinstance(self.curve_speed, NoCurveSpeed):
-      self.curve_speed = NoCurveSpeed() if scc_curves else CurveSpeed(self.dt)
+    expected_cls = NoCurveSpeed if scc_curves else CurveSpeedSP
+    if not isinstance(self.curve_speed, expected_cls):
+      self.curve_speed = expected_cls() if scc_curves else expected_cls(self.dt)
 
   def update(self, sm: messaging.SubMaster) -> None:
     self._update_accel_boost()
