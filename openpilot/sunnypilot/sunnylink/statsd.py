@@ -55,6 +55,7 @@ def sp_stats(end_event):
     'AutoLaneChangeBsmDelay',
     'AutoLaneChangeTimer',
     'CarPlatformBundle',
+    'CurveSpeedSP',
     'CurrentRoute',
     'DevUIInfo',
     'EnableCopyparty',

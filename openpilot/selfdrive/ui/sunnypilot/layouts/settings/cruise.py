@@ -57,6 +57,12 @@ class CruiseLayout(Widget):
       description=tr("Use map data to estimate the appropriate speed to drive through turns ahead."),
       param="SmartCruiseControlMap")
 
+    self.curve_speed_sp_toggle = toggle_item_sp(
+      title=tr("Curve Speed Control (SP)"),
+      description=tr("Ride curves at the 2.8 m/s² lateral acceleration limit instead of applying fixed deceleration. " +
+                     "Disabled when Smart Cruise Control - Vision is enabled."),
+      param="CurveSpeedSP")
+
     self.accel_boost_map_mode_toggle = toggle_item_sp(
       title=tr("Acceleration Boost - Map Mode"),
       description=tr("Only enable Acceleration Boost on roads with a speed limit at or above the configured minimum."),
@@ -102,6 +108,7 @@ class CruiseLayout(Widget):
       self.icbm_toggle,
       self.scc_v_toggle,
       self.scc_m_toggle,
+      self.curve_speed_sp_toggle,
       self.accel_boost_map_mode_toggle,
       self.accel_boost_map_min_speed_option,
       self.custom_acc_toggle,
@@ -155,6 +162,7 @@ class CruiseLayout(Widget):
           self.icbm_toggle.set_description(new_desc)
           self.icbm_toggle.show_description(True)
 
+      self.curve_speed_sp_toggle.action_item.set_enabled(has_long)
       self.accel_boost_map_mode_toggle.action_item.set_enabled(has_long)
       self.accel_boost_map_min_speed_option.action_item.set_enabled(has_long)
 
@@ -174,6 +182,7 @@ class CruiseLayout(Widget):
       has_icbm = has_long = False
       self.icbm_toggle.action_item.set_enabled(False)
       self.icbm_toggle.set_description(tr(ONROAD_ONLY_DESCRIPTION))
+      self.curve_speed_sp_toggle.action_item.set_enabled(False)
       self.accel_boost_map_mode_toggle.action_item.set_enabled(False)
       self.accel_boost_map_min_speed_option.action_item.set_enabled(False)
 

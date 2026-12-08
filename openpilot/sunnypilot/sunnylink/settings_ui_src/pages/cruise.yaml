@@ -30,6 +30,12 @@ sections:
       label: Relaxed
     enablement:
     - $ref: '#/macros/longitudinal'
+  - key: CurveSpeedSP
+    widget: toggle
+    title: Curve Speed Control (SP)
+    description: Ride curves at the 2.8 m/s² lateral acceleration limit instead of applying fixed deceleration. Disabled when Smart Cruise Control - Vision is enabled.
+    enablement:
+    - $ref: '#/macros/longitudinal'
   - key: AccelBoostMapMode
     widget: toggle
     title: Acceleration Boost - Map Mode

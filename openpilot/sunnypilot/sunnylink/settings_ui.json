@@ -549,6 +549,19 @@
               ]
             },
             {
+              "key": "CurveSpeedSP",
+              "widget": "toggle",
+              "title": "Curve Speed Control (SP)",
+              "description": "Ride curves at the 2.8 m/s\u00b2 lateral acceleration limit instead of applying fixed deceleration. Disabled when Smart Cruise Control - Vision is enabled.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "AccelBoostMapMode",
               "widget": "toggle",
               "title": "Acceleration Boost - Map Mode",

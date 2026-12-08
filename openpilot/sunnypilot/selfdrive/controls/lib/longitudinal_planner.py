@@ -8,8 +8,12 @@ See the LICENSE.md file in the root directory for more details.
 from openpilot.cereal import messaging, custom
 from opendbc.car import structs
 from openpilot.common.constants import CV
+from openpilot.common.params import Params
+from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
+from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
+from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.selfdrive.controls.lib.accel_boost import AccelBoostMapGated
 from openpilot.sunnypilot.selfdrive.controls.lib.curve_speed import CurveSpeedSP
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
@@ -45,6 +49,9 @@ class LongitudinalPlannerSP:
     self.source = LongitudinalPlanSource.cruise
     self.e2e_alerts_helper = E2EAlertsHelper()
     self.openpilot_longitudinal = CP.openpilotLongitudinalControl
+    self.params = Params()
+    self.curve_speed_sp_frame = -1
+    self.curve_speed_sp_enabled = self.params.get_bool("CurveSpeedSP")
 
     self.output_v_target = 0.
     self.output_a_target = 0.
@@ -93,15 +100,27 @@ class LongitudinalPlannerSP:
     if not isinstance(self.accel_boost, AccelBoostMapGated):
       self.accel_boost = AccelBoostMapGated(dt=self.dt)
 
+  def _update_curve_speed_params(self) -> None:
+    self.curve_speed_sp_frame += 1
+    if self.curve_speed_sp_frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
+      self.curve_speed_sp_enabled = self.params.get_bool("CurveSpeedSP")
+
   def _update_curve_speed(self) -> None:
     # with Smart Cruise Control vision on, curve slowdown is its job, not curve speed offset
     scc_curves = self.scc.vision.enabled and self.openpilot_longitudinal
-    expected_cls = NoCurveSpeed if scc_curves else CurveSpeedSP
+    if scc_curves:
+      expected_cls = NoCurveSpeed
+    elif self.curve_speed_sp_enabled:
+      expected_cls = CurveSpeedSP
+    else:
+      expected_cls = CurveSpeed
+
     if not isinstance(self.curve_speed, expected_cls):
-      self.curve_speed = expected_cls() if scc_curves else expected_cls(self.dt)
+      self.curve_speed = expected_cls() if expected_cls is NoCurveSpeed else expected_cls(self.dt)
 
   def update(self, sm: messaging.SubMaster) -> None:
     self._update_accel_boost()
+    self._update_curve_speed_params()
     self._update_curve_speed()
 
     self.events_sp.clear()
