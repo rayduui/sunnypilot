@@ -45,16 +45,17 @@ PANEL_MODES = MODES[:3]
 # the modes that hold the comma's USB port, as jetlink.openpilot.interface.PORT_MODES
 PORT_MODES = ('usb', 'ios')
 
+# the params jetlink reads and writes, all declared in params_keys.h. big_model
 # and catalog are the model manager's big-model slot and catalog
 # (models.helpers.ACTIVE_BUNDLE_KEYS['chestnut'] and ModelFetcher's cache), and
 # select is where a pick is asked for by its ref, which jetlink writes for a
 # newer pick made on the server: the owner cannot import the model manager, so
-# they are written out here
-_Keys = namedtuple('_Keys', 'link offroad progress spec big_model catalog charge_phone select')
+# they are written out here. fetch is the comma's own download of the pick
+_Keys = namedtuple('_Keys', 'link offroad progress spec big_model catalog charge_phone select fetch')
 KEYS = _Keys(link='JetlinkLink', offroad='IsOffroad', progress='AcceleratorProgress', spec='JetlinkSpec',
              big_model='ModelManager_ActiveBundleChestnut',
              catalog='ModelManager_ModelsCache_Chestnut', charge_phone='JetlinkChargePhone',
-             select='ModelManager_DownloadRef')
+             select='ModelManager_DownloadRef', fetch='JetlinkFetch')
 
 _AGNOS = os.path.isfile('/AGNOS')
 
@@ -122,6 +123,18 @@ def _adapter_class():
       # running or in its ROM), so it never holds a chestnut as a host
       from openpilot.selfdrive.modeld.helpers import chestnut_present
       return chestnut_present()
+
+    def small_reset(self, small):
+      # stock modeld swaps each recurrent state with its next_ output every frame (openpilot
+      # #39534), so the state the next frame reads is either buffer of the pair: zero both.
+      # Stock's reset holds only the input_queues entries it saw before the first frame
+      names = ('input_queues', 'state_pairs', 'packed_input', 'outputs')
+      if not all(hasattr(small, name) for name in names):
+        return super().small_reset(small)
+      from jetlink.openpilot.warp import reset_queues
+      queues = [q for name, next_name in small.state_pairs.items()
+                for q in (small.input_queues[name], small.outputs[next_name])]
+      return reset_queues(queues, (small.packed_input,), getattr(small, 'prev_desire', None))
 
     def model_constants(self):
       # modeld_tinygrad reads modeld_v2's off the model
@@ -213,31 +226,6 @@ def hooks():
     return _hooks
 
 
-def _patch_qcom_make_coherent() -> None:
-  """tinygrad moved QCOMDevice._gpu_alloc/_gpu_free onto dev.iface (KGSLIface.alloc/free).
-  Compat shim for jetlink.openpilot.warp.make_coherent until upstream jetlink updates."""
-  import jetlink.openpilot.warp as jw
-  if getattr(jw.make_coherent, '_qcom_iface_patched', False):
-    return
-  orig = jw.make_coherent
-
-  def make_coherent(out) -> None:
-    from tinygrad.device import Device
-    dev = Device[out.device]
-    if hasattr(dev, '_gpu_alloc'):
-      orig(out)
-      return
-    mem = dev.iface.alloc(out.nbytes, flags=jw.COHERENT_WRITEBACK)
-    if mem.meta[0].flags & jw.COHERENT_WRITEBACK != jw.COHERENT_WRITEBACK:
-      dev.iface.free(mem)
-      raise RuntimeError(f"the GPU driver kept back IO-coherent memory (flags {mem.meta[0].flags:#x})")
-    out.deallocate()
-    out.allocate(opaque=mem)
-
-  make_coherent._qcom_iface_patched = True  # type: ignore[attr-defined]
-  jw.make_coherent = make_coherent
-
-
 def _guard():
   # inside a function, so a jetlink that fails to import lands here too
   try:
@@ -245,7 +233,6 @@ def _guard():
     if getattr(jetlink, '__file__', None) is None:
       return _Off()   # an empty jetlink_repo, which Python takes for a namespace package
     from jetlink.openpilot.hooks import Hooks
-    _patch_qcom_make_coherent()
   except ModuleNotFoundError as e:
     if e.name == 'jetlink':
       return _Off()   # no checkout: the link does not exist on this device

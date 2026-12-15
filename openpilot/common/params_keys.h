@@ -164,6 +164,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // an iPhone on a direct cable charges from the comma; off by default, some
     // lose the link once the comma powers them
     {"JetlinkChargePhone", {PERSISTENT, BOOL, "0"}},
+    // the comma's own download of a big model, across drives, for the panels
+    {"JetlinkFetch", {CLEAR_ON_MANAGER_START, JSON}},
     {"ModelManager_CarryOver", {PERSISTENT, JSON}},  // model picks waiting to be re-queued after a selector bump or rebuild
     {"ApiCache_DriveStats", {PERSISTENT, JSON}},
     {"AutoLaneChangeBsmDelay", {PERSISTENT | BACKUP, BOOL, "0"}},

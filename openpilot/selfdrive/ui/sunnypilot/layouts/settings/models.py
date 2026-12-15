@@ -12,12 +12,12 @@ from openpilot.cereal import custom
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_selected_bundle, resolve_bundle_by_ref
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import device, ui_state
-from openpilot.selfdrive.ui.sunnypilot.accelerator_link import LINK_MODE_TITLES, link_mode, \
-  link_status, link_toggle_meaningful
+from openpilot.selfdrive.ui.sunnypilot.accelerator_link import (LINK_MODE_TITLES, big_model_note, link_mode,
+                                                                 link_status, link_toggle_meaningful, standin_model)
 from openpilot.sunnypilot.jetlink_adapter import KEYS, MODES, PANEL_MODES
-from openpilot.selfdrive.ui.sunnypilot.model_info import (big_model_note, big_model_state, bundles_for_source, carrying_model,
+from openpilot.selfdrive.ui.sunnypilot.model_info import (big_model_state, bundles_for_source, carrying_model,
                                                            default_model_name, model_cache_size_mb, queued_name, refresh_in_progress,
-                                                           refresh_model_list, standin_model)
+                                                           refresh_model_list)
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets import DialogResult, Widget
