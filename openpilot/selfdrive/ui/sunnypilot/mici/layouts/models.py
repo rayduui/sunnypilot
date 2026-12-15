@@ -13,12 +13,12 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, Bi
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_selected_bundle
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl, BigMultiToggle
 from openpilot.selfdrive.ui.ui_state import ui_state, device
-from openpilot.selfdrive.ui.sunnypilot.accelerator_link import link_mode, link_toggle_meaningful
+from openpilot.selfdrive.ui.sunnypilot.accelerator_link import (big_model_note, big_model_task, cancel_target,
+                                                                 link_mode, link_toggle_meaningful, standin_model)
 from openpilot.sunnypilot.jetlink_adapter import KEYS, PANEL_MODES
-from openpilot.selfdrive.ui.sunnypilot.model_info import (active_source, big_model_note, big_model_progress, big_model_state,
-                                                           bundles_for_source, carrying_model, default_model_name,
-                                                           model_cache_size_mb, model_info, queued_name, refresh_in_progress,
-                                                           refresh_model_list, standin_model)
+from openpilot.selfdrive.ui.sunnypilot.model_info import (active_source, big_model_state, bundles_for_source, carrying_model,
+                                                           default_model_name, model_cache_size_mb, model_info, queued_name,
+                                                           refresh_in_progress, refresh_model_list, undated)
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget
@@ -76,15 +76,6 @@ def _model_info() -> tuple[str, str, str]:
     big = get_selected_bundle(ui_state.params, "chestnut")
     carry_display = big.displayName if big else default_model_name("chestnut")
   active_text = (carry_display or active_name).lower()
-  provisioning = big_model_progress()
-  if provisioning is not None:
-    stage, frac, msg = provisioning
-    if stage == 'failed':
-      return active_text, tr("big model"), msg or tr("unavailable")
-    # "waiting for jetlink" says more than "connect 0%"; no percentage for a stage
-    # with nothing to measure
-    detail = msg or tr(stage)
-    return active_text, tr("big model"), f"{detail} {frac * 100:.0f}%" if frac > 0 else detail
   if standin := standin_model():
     # the last model the Jetson built drives until the pick is downloaded and built
     return active_text, tr("big model"), tr("{} for now").format(standin.lower())
@@ -96,13 +87,33 @@ def _model_info() -> tuple[str, str, str]:
   return active_text, header, other_name.lower()
 
 
+def _driving_text() -> str:
+  """The model that drives while the big pick is on its way: onroad, what
+  modeld runs (the device's stand-in, or the small model); parked, the
+  stand-in if there is one."""
+  _, internal, display = carrying_model()
+  name = (not ui_state.started and standin_model()) or internal or display or default_model_name("qcom")
+  return tr("active: {}").format(undated(name).lower())
+
+
+HEADER_COLOR = rl.Color(255, 255, 255, int(255 * 0.9))
+TONE_COLORS = {'warn': rl.Color(255, 160, 40, 255), 'error': rl.Color(255, 85, 70, 255)}
+BAR_TRACK = rl.Color(255, 255, 255, 40)
+BAR_FILL = rl.Color(255, 255, 255, 220)
+
+
 class CurrentModelInfo(Widget):
   def __init__(self):
     super().__init__()
 
     self.set_rect(rl.Rectangle(0, 0, 360, 180))
+    # a download or a jetlink step: one header, the model, then a bar (None for
+    # none) and one line in place of the second pair
+    self.task = False
+    self.bar: float | None = None
+    self.bar_color = BAR_FILL
 
-    header_color = rl.Color(255, 255, 255, int(255 * 0.9))
+    header_color = HEADER_COLOR
     subheader_color = rl.Color(255, 255, 255, int(255 * 0.9 * 0.65))
     max_width = int(self._rect.width - 20)
     active_text, info_header, info_text = _model_info()
@@ -111,6 +122,8 @@ class CurrentModelInfo(Widget):
 
     self.info_header = UnifiedLabel(info_header, 48, max_width=max_width, text_color=header_color, font_weight=FontWeight.DISPLAY)
     self.info_text = UnifiedLabel(info_text, 32, max_width=max_width, text_color=subheader_color, font_weight=FontWeight.ROMAN, scroll=True)
+    # under a step: the model driving meanwhile
+    self.driving_text = UnifiedLabel("", 32, max_width=max_width, text_color=subheader_color, font_weight=FontWeight.ROMAN, scroll=True)
 
   def _render(self, _):
     self.current_model_header.set_position(self._rect.x + 20, self._rect.y - 10)
@@ -118,6 +131,23 @@ class CurrentModelInfo(Widget):
 
     self.current_model_text.set_position(self._rect.x + 20, self._rect.y + 68 - 25)
     self.current_model_text.render()
+
+    if self.task:
+      # a step: the bar, if it has one, then its one line, under the pick; then what drives meanwhile
+      text_y = self._rect.y + 92
+      if self.bar is not None:
+        track = rl.Rectangle(self._rect.x + 20, text_y, self._rect.width - 40, 12)
+        rl.draw_rectangle_rounded(track, 1.0, 8, BAR_TRACK)
+        if self.bar > 0:
+          fill = rl.Rectangle(track.x, track.y, max(track.height, track.width * min(self.bar, 1.0)), track.height)
+          rl.draw_rectangle_rounded(fill, 1.0, 8, self.bar_color)
+        text_y += 18
+      self.info_text.set_position(self._rect.x + 20, text_y)
+      self.info_text.render()
+      if self.driving_text.text:
+        self.driving_text.set_position(self._rect.x + 20, text_y + 34)
+        self.driving_text.render()
+      return
 
     self.info_header.set_position(self._rect.x + 20, self._rect.y + 114 - 30)
     self.info_header.render()
@@ -129,9 +159,9 @@ class ModelsLayoutMici(NavScroller):
   def __init__(self):
     super().__init__()
     self.focused_widget = None
+    self._task = None
 
     self.current_model_info = CurrentModelInfo()
-    self._download_progress = "."
     self._download_frame = 0
     self._was_downloading = False
     self._selection_source: str | None = None
@@ -146,6 +176,11 @@ class ModelsLayoutMici(NavScroller):
     self.cancel_download_btn = BigButton(tr("cancel download"))
     self.cancel_download_btn.set_click_callback(lambda: ui_state.params.remove("ModelManager_DownloadRef"))
 
+    # a big model on its way to the device: go back to the one the device has ready
+    self.cancel_install_btn = BigButton(tr("cancel download"), description=tr("Stops installing this model and goes back\n" +
+                                                                                "to the one the device has ready."))
+    self.cancel_install_btn.set_click_callback(self._cancel_install)
+
     self.link_toggle = AcceleratorLinkToggle()
     self.link_toggle.set_visible(link_toggle_meaningful())
 
@@ -157,9 +192,9 @@ class ModelsLayoutMici(NavScroller):
                                            description=tr("Adds a gentle nudge toward lane center on top of the model's own steering, stronger when " +
                                                           "lane lines are clear. Yields around obstacles. Not available with the Default model."))
 
-    self.main_items = [self.current_model_info, self.select_model_btn, self.cancel_download_btn, self.link_toggle, self.refresh_btn,
-                       self.clear_cache_btn,
-                       self.blendful_toggle]
+    # a download's cancel comes first while it shows
+    self.main_items = [self.current_model_info, self.cancel_download_btn, self.cancel_install_btn, self.select_model_btn,
+                       self.link_toggle, self.refresh_btn, self.clear_cache_btn, self.blendful_toggle]
     self._scroller.add_widgets(self.main_items)
 
   @property
@@ -242,6 +277,10 @@ class ModelsLayoutMici(NavScroller):
     gui_app.push_widget(BigConfirmationDialog(f"{tr('slide to')}\n{tr('clear cache')}", icon,
                                               lambda: ui_state.params.put_bool("ModelManager_ClearCache", True), red=True))
 
+  def _cancel_install(self):
+    if (ref := cancel_target(big_model_task())) is not None:
+      ui_state.params.put("ModelManager_DownloadRef", ref)
+
   def _refresh_models(self):
     refresh_model_list()
     self._refresh_start = time.monotonic()
@@ -257,9 +296,10 @@ class ModelsLayoutMici(NavScroller):
     bundles = sorted(folders.get(folder_name, []), key=lambda b: b.index, reverse=True)
 
     btns = []
+    task = big_model_task() if source == "chestnut" else None
     for bundle in bundles:
-      note = big_model_note(bundle.ref) if source == "chestnut" else None
-      btn = BigButton(bundle.displayName.lower(), value=note.lower() if note else "")
+      note = big_model_note(bundle.ref, bundle.displayName, task) if source == "chestnut" else None
+      btn = BigButton(undated(bundle.displayName).lower(), value=note.lower() if note else "")
       btn.set_click_callback(lambda b=bundle: self._select_model(b))
       btns.append(btn)
     self._push_selection_view(btns)
@@ -279,8 +319,12 @@ class ModelsLayoutMici(NavScroller):
 
     self.select_model_btn.set_enabled(ui_state.is_offroad())
     self.cancel_download_btn.set_visible(False)
+    # jetlink's step on the big pick, once a frame: the card and the cancel button read it
+    self._task = big_model_task()
+    # the model manager takes a pick only parked
+    cancel_to = cancel_target(self._task) if ui_state.is_offroad() else None
+    self.cancel_install_btn.set_visible(cancel_to is not None)
     self.current_model_info.current_model_header._shimmer = False
-    self.current_model_info.info_header._shimmer = False
 
     blendful_allowed = ui_state.active_runner_tinygrad
     if blendful_allowed:
@@ -297,7 +341,6 @@ class ModelsLayoutMici(NavScroller):
     self._download_frame += 1
     should_update = self._download_frame % (gui_app.target_fps / 2) == 0
     if should_update:
-      self._download_progress = self._download_progress + "." if len(self._download_progress) < 3 else ""
       # present() and unavailable_reason() read sysfs, so they ride this half-second tick
       self.link_toggle.refresh()
       self.link_toggle.set_visible(link_toggle_meaningful())
@@ -323,7 +366,11 @@ class ModelsLayoutMici(NavScroller):
     self.refresh_btn.set_enabled(ui_state.is_offroad() and not is_downloading and not refreshing)
     self.refresh_btn.set_value(tr("fetching...") if refreshing else "")
 
-    self.current_model_info.current_model_header.set_text(tr("active model"))
+    info = self.current_model_info
+    info.task, info.bar, info.bar_color = False, None, BAR_FILL
+    info.driving_text.set_text("")
+    info.current_model_header.set_text_color(HEADER_COLOR)
+    info.current_model_header.set_text(tr("active model"))
     active_text, info_header, info_text = _model_info()
     self.current_model_info.current_model_text.set_text(active_text)
     self.current_model_info.info_header.set_text(info_header)
@@ -364,9 +411,8 @@ class ModelsLayoutMici(NavScroller):
       if queued := queued_name(manager.selectedBundle.ref):
         name_text += f"  |  {queued.lower()} {tr('queued')}"
       self.current_model_info.current_model_text.set_text(name_text)
-      self.current_model_info.info_header.set_text(tr("progress") + self._download_progress)
-      self.current_model_info.info_header._shimmer = True
-      progress_text = f"{progress/count:.2f}%"
+      info.task, info.bar = True, progress / count / 100
+      progress_text = f"{progress/count:.0f}%"
       if not verifying and not canceling:
         progress_text += f"  |  {speed / 1024 ** 2:.1f} MB/s" if speed > 0 else "  |  --.- MB/s"
       self.current_model_info.info_text.set_text(progress_text)
@@ -374,3 +420,21 @@ class ModelsLayoutMici(NavScroller):
     elif manager.selectedBundle and manager.selectedBundle.status == custom.ModelManagerSP.DownloadStatus.downloaded:
       self.current_model_info.info_header.set_text(tr("downloaded"))
       self.current_model_info.info_text.set_text(tr("downloaded"))
+
+    else:
+      self._show_big_model_task(info)
+
+  def _show_big_model_task(self, info: CurrentModelInfo) -> None:
+    """jetlink's work on the big pick in the small model's download card: the step
+    as the header, the pick, a bar and one short line, so it reads at a glance."""
+    if (task := self._task) is None:
+      return
+    color = TONE_COLORS.get(task.tone, HEADER_COLOR)
+    info.current_model_header.set_text(task.title)
+    info.current_model_header.set_text_color(color)
+    info.current_model_header._shimmer = task.tone == 'busy'
+    info.current_model_text.set_text(task.name)
+    info.info_text.set_text(task.detail)
+    info.driving_text.set_text(_driving_text())
+    info.task, info.bar = True, task.frac
+    info.bar_color = BAR_FILL if task.tone == 'busy' else color
