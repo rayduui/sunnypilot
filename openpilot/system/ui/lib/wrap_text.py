@@ -1,6 +1,7 @@
 import raylib_nb as rl
 from openpilot.system.ui.lib.text_measure import measure_text_cached
-from openpilot.system.ui.lib.application import font_fallback
+from openpilot.system.ui.lib.application import font_for_text
+from openpilot.system.ui.lib.multilang import multilang
 
 
 def _break_long_word(font: rl.Font, word: str, font_size: int, max_width: float, spacing: float = 0) -> list[str]:
@@ -41,9 +42,9 @@ _cache: dict[int, list[str]] = {}
 
 
 def wrap_text(font: rl.Font, text: str, font_size: int, max_width: float, spacing: float = 0) -> list[str]:
-  font = font_fallback(font)
   spacing = round(spacing, 4)
-  key = hash((font.texture.id, text, font_size, max_width, spacing))
+  # Keep measuring with the original font: lines are drawn one by one, so each has to pick its own font again
+  key = hash((font.texture.id, font_for_text(font, text).texture.id, multilang.language, text, font_size, max_width, spacing))
   if key in _cache:
     return _cache[key]
 

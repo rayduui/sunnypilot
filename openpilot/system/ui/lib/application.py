@@ -2,6 +2,7 @@ import atexit
 import math
 import os
 import queue
+import re
 import time
 import signal
 import sys
@@ -13,6 +14,7 @@ from contextlib import contextmanager
 from collections.abc import Callable
 from collections import deque
 from enum import IntEnum, StrEnum
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 from importlib.resources import as_file, files
@@ -82,6 +84,13 @@ NOTO_FONTS = {
   "zh-CHT": "NotoSansCJKtc-Regular.otf",
 }
 
+CJK_LANGUAGES = ("ja", "ko", "zh-CHS", "zh-CHT")
+CJK_FONT_SIZE = 48
+# The bundled Noto CJK fonts are subsets that mostly hold the characters of our translations.
+# Unifont has every common CJK character, so it draws the text Noto can't.
+CJK_LAST_RESORT_FONT = "unifont.otf"
+CJK_CHAR = re.compile("[\u2e80-\u2eff\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]")
+
 
 class FontWeight(StrEnum):
   NORMAL = "Inter-Regular.ttf" if BIG_UI else "Inter-Medium.ttf"
@@ -114,6 +123,25 @@ def font_fallback(font: rl.Font) -> rl.Font:
   if multilang.requires_font_fallback():
     return gui_app.fallback_font()
   return font
+
+
+def text_has_cjk(text: str) -> bool:
+  return CJK_CHAR.search(text) is not None
+
+
+@cache
+def _translation_chars(language: str) -> frozenset[str]:
+  """Every character in a language's .po file, which are the ones its fallback font is loaded with."""
+  return frozenset(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
+
+
+def font_for_text(font: rl.Font, text: str) -> rl.Font:
+  """The font to both measure and draw text with. Text from outside the translations, like road names, can need a CJK font."""
+  if not text_has_cjk(text):
+    return font_fallback(font)
+  if multilang.requires_font_fallback() and _translation_chars(multilang.language).issuperset(CJK_CHAR.findall(text)):
+    return gui_app.fallback_font()
+  return gui_app.cjk_font_for(text) or font_fallback(font)
 
 
 class MousePos(NamedTuple):
@@ -202,6 +230,11 @@ class GuiApplication(GuiApplicationExt):
     self._fonts: dict[FontWeight, rl.Font] = {}
     self._fallback_fonts: dict[str, rl.Font] = {}
     self._font_chars: set[str] = set()
+    self._cjk_fonts: dict[str, rl.Font] = {}  # by font file
+    self._cjk_font_chars: dict[str, frozenset[str]] = {}  # what each atlas was last built for, even if that failed
+    self._cjk_chars: set[str] = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
+    self._cjk_coverage: dict[tuple[str, frozenset[str]], bool] = {}
+    self._retired_fonts: list[rl.Font] = []
     self._width = width if width is not None else GuiApplication._default_width()
     self._height = height if height is not None else GuiApplication._default_height()
 
@@ -566,6 +599,11 @@ class GuiApplication(GuiApplicationExt):
     for font in self._fallback_fonts.values():
       rl.unload_font(font)
     self._fallback_fonts = {}
+    for font in self._cjk_fonts.values():
+      rl.unload_font(font)
+    self._cjk_fonts = {}
+    self._cjk_font_chars = {}
+    self._unload_retired_fonts()
 
     if not PC:
       self._mouse.stop()
@@ -612,6 +650,7 @@ class GuiApplication(GuiApplicationExt):
           yield False, 0.0, 0.0
           continue
 
+        self._unload_retired_fonts()
         rl.begin_drawing()
         rl.clear_background(rl.BLACK)
 
@@ -680,7 +719,7 @@ class GuiApplication(GuiApplicationExt):
     language = multilang.language
     if language not in self._fallback_fonts:
       chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
-      chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
+      chars.update(_translation_chars(language))
       codepoints = sorted(map(ord, chars))
       with as_file(FONT_DIR) as fspath:
         font = rl.load_font_ex((fspath / NOTO_FONTS[language]).as_posix(), 48,
@@ -688,6 +727,56 @@ class GuiApplication(GuiApplicationExt):
       rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
       self._fallback_fonts[language] = font
     return self._fallback_fonts[language]
+
+  def cjk_font_for(self, text: str) -> rl.Font | None:
+    """A font with the CJK characters of any text. Its atlas grows as new characters show up."""
+    if not rl.is_window_ready():
+      return None
+
+    chars = frozenset(c for c in text if c.isprintable())
+    self._cjk_chars |= chars
+
+    language = multilang.language if multilang.language in CJK_LANGUAGES else "zh-CHS"
+    font_file = NOTO_FONTS[language]
+    if not self._font_file_covers(font_file, chars):
+      font_file = CJK_LAST_RESORT_FONT
+
+    # A failed build isn't retried until there are new characters
+    if not chars <= self._cjk_font_chars.get(font_file, frozenset()):
+      self._cjk_font_chars[font_file] = frozenset(self._cjk_chars)
+      font = self._load_font_file(font_file, CJK_FONT_SIZE, self._cjk_chars)
+      if font is None:
+        cloudlog.error(f"Failed to load CJK font {font_file} with {len(self._cjk_chars)} characters")
+      else:
+        # no mipmaps: the software renderer can't generate them
+        rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+        if font_file in self._cjk_fonts:
+          self._retired_fonts.append(self._cjk_fonts[font_file])
+        self._cjk_fonts[font_file] = font
+    return self._cjk_fonts.get(font_file)
+
+  def _font_file_covers(self, font_file: str, chars: frozenset[str]) -> bool:
+    key = (font_file, chars)
+    if key not in self._cjk_coverage:
+      # raylib leaves out the glyphs that a font file doesn't have
+      font = self._load_font_file(font_file, 8, chars)
+      self._cjk_coverage[key] = font is not None and font.glyphCount == len(chars)
+      if font is not None:
+        rl.unload_font(font)
+    return self._cjk_coverage[key]
+
+  @staticmethod
+  def _load_font_file(font_file: str, size: int, chars: set[str] | frozenset[str]) -> rl.Font | None:
+    codepoints = sorted(map(ord, chars))
+    with as_file(FONT_DIR) as fspath:
+      font = rl.load_font_ex((fspath / font_file).as_posix(), size, codepoints, len(codepoints))
+    return font if font.texture.id not in (0, rl.get_font_default().texture.id) else None
+
+  def _unload_retired_fonts(self):
+    # Only safe between frames: text that's already queued still draws from the replaced atlas
+    for font in self._retired_fonts:
+      rl.unload_font(font)
+    self._retired_fonts.clear()
 
   @property
   def width(self):
@@ -723,7 +812,7 @@ class GuiApplication(GuiApplicationExt):
     orig_draw_text_ex = vars(rl).setdefault("_orig_draw_text_ex", rl.draw_text_ex)
 
     def _draw_text_ex_scaled(font, text, position, font_size, spacing, tint):
-      font = font_fallback(font)
+      font = font_for_text(font, text)
       return orig_draw_text_ex(font, text, position, font_size * FONT_SCALE, spacing, tint)
 
     vars(rl).update(draw_text_ex=_draw_text_ex_scaled)
