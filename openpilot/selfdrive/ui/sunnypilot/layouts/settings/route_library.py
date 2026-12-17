@@ -12,6 +12,9 @@ from datetime import datetime
 from pathlib import Path
 
 from openpilot.common.hardware.hw import Paths
+from openpilot.system.loggerd.deleter import PRESERVE_ATTR_NAME, PRESERVE_ATTR_VALUE
+from openpilot.system.loggerd.xattr_cache import getxattr
+from openpilot.system.ui.lib.multilang import tr_noop
 
 SEGMENT_SECONDS = 60
 LOCK_FILE = "rlog.lock"
@@ -23,6 +26,12 @@ CAMERA_FILES = {
   "fcamera": "fcamera.hevc",
   "ecamera": "ecamera.hevc",
   "dcamera": "dcamera.hevc",
+}
+CAMERA_NAMES = {
+  "qcamera": tr_noop("Road"),
+  "fcamera": tr_noop("Road HD"),
+  "ecamera": tr_noop("Wide"),
+  "dcamera": tr_noop("Driver"),
 }
 LOG_FILES = {f"{log}{ext}" for log in ("rlog", "qlog") for ext in ("", ".bz2", ".zst")}
 
@@ -39,6 +48,15 @@ class Segment:
   mtime: float
   recording: bool = False
   external: bool = False
+  sizes: dict[str, int] = field(default_factory=dict, hash=False)  # bytes of each file
+  bookmarked: bool = False
+
+  @property
+  def size(self) -> int:
+    return sum(self.sizes.values())
+
+  def camera_size(self, camera: str) -> int:
+    return self.sizes.get(CAMERA_FILES[camera], 0)
 
 
 @dataclass
@@ -74,6 +92,22 @@ class Route:
   def external(self) -> bool:
     return any(s.external for s in self.segments)
 
+  @property
+  def size(self) -> int:
+    return sum(s.size for s in self.segments)
+
+  @property
+  def missing(self) -> int:
+    """How many segments between the first and the last one aren't stored anymore."""
+    return self.segments[-1].number - self.first + 1 - len(self.segments)
+
+  @property
+  def bookmarks(self) -> int:
+    return sum(s.bookmarked for s in self.segments)
+
+  def camera_size(self, camera: str) -> int:
+    return sum(s.camera_size(camera) for s in self.segments)
+
   def time_of(self, segment: Segment) -> float:
     return (segment.number - self.first) * SEGMENT_SECONDS
 
@@ -86,16 +120,38 @@ def _subdirs(path: Path) -> list[Path]:
     return []
 
 
+def _file_sizes(path: Path) -> dict[str, int]:
+  sizes = {}
+  with os.scandir(path) as entries:
+    for entry in entries:
+      try:
+        sizes[entry.name] = entry.stat().st_size
+      except OSError:
+        pass  # deleted or renamed since
+  return sizes
+
+
+def _is_bookmarked(path: Path) -> bool:
+  try:
+    return getxattr(str(path), PRESERVE_ATTR_NAME) == PRESERVE_ATTR_VALUE
+  except OSError:
+    return False  # not every file system of external storage has attributes
+
+
 def _read_segment(path: Path, number: int, external: bool) -> Segment | None:
   try:
-    files = set(os.listdir(path))
+    sizes = _file_sizes(path)
+    files = sizes.keys()
     mtime = path.stat().st_mtime
   except OSError:
     return None
   cameras = frozenset(c for c, f in CAMERA_FILES.items() if f in files)
   if not cameras and not files & LOG_FILES:
     return None
-  return Segment(number, path, cameras, mtime, recording=LOCK_FILE in files, external=external)
+  recording = LOCK_FILE in files
+  # the attribute gets cached, so don't look while it can still change
+  return Segment(number, path, cameras, mtime, recording=recording, external=external, sizes=sizes,
+                 bookmarked=not recording and _is_bookmarked(path))
 
 
 def _find_segments(root: Path, external: bool) -> Iterator[tuple[str, Segment]]:
@@ -150,3 +206,11 @@ def format_clock(seconds: float) -> str:
   minutes, secs = divmod(max(0, int(seconds)), 60)
   hours, minutes = divmod(minutes, 60)
   return f"{hours}:{minutes:02}:{secs:02}" if hours else f"{minutes}:{secs:02}"
+
+
+def format_size(size: float) -> str:
+  for unit in ("B", "KB", "MB"):
+    if size < 1000:
+      return f"{size:.0f} {unit}"
+    size /= 1000
+  return f"{size:.1f} GB"
