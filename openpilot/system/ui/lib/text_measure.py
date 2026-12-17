@@ -1,14 +1,16 @@
 import raylib_nb as rl
-from openpilot.system.ui.lib.application import FONT_SCALE, font_fallback
+from openpilot.system.ui.lib.application import FONT_SCALE, font_for_text
+from openpilot.system.ui.lib.multilang import multilang
 
 _cache: dict[int, rl.Vector2] = {}
 
 
 def measure_text_cached(font: rl.Font, text: str, font_size: int, spacing: float = 0) -> rl.Vector2:
   """Caches text measurements to avoid redundant calculations."""
-  font = font_fallback(font)
+  font = font_for_text(font, text)
   spacing = round(spacing, 4)
-  key = hash((font.texture.id, text, font_size, spacing))
+  # texture ids are reused once a CJK atlas is unloaded, but the same text in the same language keeps its metrics
+  key = hash((font.texture.id, multilang.language, text, font_size, spacing))
   if key in _cache:
     return _cache[key]
 
