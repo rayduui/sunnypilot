@@ -133,9 +133,12 @@ def hevc(frames: int, gop: int, frame_size: int) -> bytes:
 class TestVideoPlayer(TempDirTestCase):
   def test_output_size(self):
     assert output_size(None) == FALLBACK_SIZE
-    assert output_size((526, 330)) == (526, 330)
+    assert output_size((526, 330)) == (1052, 660)  # smoothed by ffmpeg, since the UI draws without
     width, height = output_size((1928, 1208))
-    assert width == 1280 and height % 2 == 0 and abs(width / height - 1928 / 1208) < 0.01
+    assert width == 1344 and height % 2 == 0 and abs(width / height - 1928 / 1208) < 0.01
+
+  def test_native_size_is_not_scaled(self):
+    assert output_size((1344, 760)) == (1344, 760) and video_filter((1344, 760)) == "null"
 
   def test_unknown_size_is_padded(self):
     assert "pad=960:540" in video_filter(None)
@@ -195,7 +198,7 @@ class TestVideoPlayer(TempDirTestCase):
     self.addCleanup(player.close)
     player.start(path, 1.0, paused=True)
     shown = self.wait_for(player, PlayerState.PAUSED)
-    assert shown.position == 1.0 and shown.frame is not None and len(shown.frame) == 64 * 48 * 4
+    assert shown.position == 1.0 and shown.frame is not None and shown.size == (128, 96) and len(shown.frame) == 128 * 96 * 3 // 2
 
     player.resume()
     self.wait_for(player, PlayerState.PLAYING)

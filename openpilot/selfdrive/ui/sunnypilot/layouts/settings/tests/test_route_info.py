@@ -5,7 +5,7 @@ import zstandard as zstd
 
 from openpilot.cereal import log
 from openpilot.common.parameterized import parameterized
-from openpilot.selfdrive.ui.sunnypilot.layouts.settings.route_info import RouteInfoLoader, SegmentInfo, parse_qlog, read_log
+from openpilot.selfdrive.ui.sunnypilot.layouts.settings.route_info import SAMPLE_RATE, RouteInfoLoader, SegmentInfo, parse_qlog, read_log
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.route_library import find_routes
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tests.test_route_library import ROUTE, TempDirTestCase
 
@@ -28,7 +28,7 @@ def make_qlog(segment: int = 0, seconds: int = 10, speed: float = 20.0, wall_tim
           event("sentinel", start), event("carParams", start, carFingerprint="TEST_CAR")]
   for i in range(seconds * 10 + 1):
     t = start + i / 10
-    data.append(event("carState", t, vEgo=speed))
+    data.append(event("carState", t, vEgo=speed, vCruiseCluster=100.0 if i < 80 else 255.0, leftBlinker=i == 0, rightBlinker=i >= 50))
     data.append(event("selfdriveState", t, enabled=i >= seconds * 5))
   if gps:
     data.append(event("gpsLocation", start + 1, hasFix=False, latitude=1.0))
@@ -45,7 +45,9 @@ class TestRouteInfo(TempDirTestCase):
     assert abs(info.length - 10) < 0.01
     assert abs(info.distance - 200) < 0.1
     assert abs(info.engaged_time - 5) < 0.11
-    assert info.speeds[3] == 20.0
+    assert info.speeds[3 * SAMPLE_RATE] == 20.0 and info.max_speed == 20.0
+    assert info.statuses[3 * SAMPLE_RATE] == "disengaged" and info.statuses[7 * SAMPLE_RATE] == "engaged"
+    assert info.set_speeds[3 * SAMPLE_RATE] == 100.0
     assert info.engaged[3] is False and info.engaged[7] is True
     assert info.first_position is None
 
@@ -98,8 +100,13 @@ class TestRouteInfo(TempDirTestCase):
     assert abs(info.engaged_fraction - 0.5) < 0.02
     assert info.software == "1.2.3 test abcdef01"
     assert info.engaged_spans == [(0, 5, 11), (2, 5, 11)]
-    assert info.at(2, 7.5) == (10.0, True)
-    assert info.at(1, 0) == info.at(0, 99) == info.at(0, -1) == (None, None)
+    sample = info.at(0, 7.5)
+    assert sample is not None and (sample.speed, sample.status, sample.set_speed, sample.position) == (20.0, "engaged", 100.0, (4.0, 5.0))
+    assert sample.right_blinker and not sample.left_blinker
+    assert sample.time is not None and abs(sample.time.timestamp() - (START + 107.5)) < 0.01
+    sample = info.at(2, 9)
+    assert sample is not None and (sample.speed, sample.set_speed, sample.position) == (10.0, None, None)
+    assert info.at(1, 0) is info.at(0, 99) is info.at(0, -1) is None
 
   def test_cancel(self):
     self.add_qlog(0, make_qlog())

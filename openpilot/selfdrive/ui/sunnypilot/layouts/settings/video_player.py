@@ -21,7 +21,9 @@ from openpilot.common.realtime import drop_realtime, set_core_affinity
 from openpilot.common.swaglog import cloudlog
 
 CAMERA_FPS = 20
-MAX_WIDTH = 1280
+MAX_WIDTH = 1344
+SMALL_WIDTH = 640  # the UI draws frames without smoothing, so make smaller ones twice as big here
+PIPE_SIZE = 1 << 20  # bytes, with the default of 64 KB this thread would wake up over 20 times for each frame
 FALLBACK_SIZE = (960, 540)
 PROBE_TIMEOUT = 10  # seconds
 
@@ -50,7 +52,7 @@ class PlayerError(Enum):
 class Snapshot:
   state: PlayerState = PlayerState.IDLE
   position: float = 0.0  # seconds into the file
-  frame: bytes | None = None  # RGBA
+  frame: bytes | None = None  # NV12, the UI draws it much faster than RGBA, and ffmpeg has less to convert
   frame_id: int = 0  # changes with every new frame
   size: tuple[int, int] = (0, 0)
   error: PlayerError | None = None
@@ -72,14 +74,14 @@ def output_size(source: tuple[int, int] | None) -> tuple[int, int]:
   if source is None:
     return FALLBACK_SIZE
   width, height = source
-  scale = min(1.0, MAX_WIDTH / width)
+  scale = 2.0 if width <= SMALL_WIDTH else min(1.0, MAX_WIDTH / width)
   return max(2, int(width * scale) // 2 * 2), max(2, int(height * scale) // 2 * 2)
 
 
 def video_filter(source: tuple[int, int] | None) -> str:
   width, height = output_size(source)
   if source is not None:
-    return f"scale={width}:{height}"
+    return "null" if source == (width, height) else f"scale={width}:{height}:flags=fast_bilinear"
   # every frame has to be exactly this big to find where the next one starts
   return f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
 
@@ -103,7 +105,7 @@ def ffmpeg_command(path: Path, start: float, source: tuple[int, int] | None, sin
   if single_frame:
     cmd += ["-frames:v", "1"]
   # passthrough, or a seek in a .ts repeats its first frame for over a second
-  return cmd + ["-fps_mode", "passthrough", "-vf", video_filter(source), "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1"]
+  return cmd + ["-fps_mode", "passthrough", "-vf", video_filter(source), "-pix_fmt", "nv12", "-f", "rawvideo", "pipe:1"]
 
 
 def _hevc_frames(file: BinaryIO) -> Iterator[tuple[int, bool]]:
@@ -212,7 +214,7 @@ class VideoPlayer:
 
   def _spawn(self, request: int, cmd: list[str], stdin: int, stderr) -> subprocess.Popen | None:
     leave_ui_core()
-    proc = subprocess.Popen(cmd, stdin=stdin, stdout=subprocess.PIPE, stderr=stderr)
+    proc = subprocess.Popen(cmd, stdin=stdin, stdout=subprocess.PIPE, stderr=stderr, pipesize=PIPE_SIZE)
     with self._lock:
       if request == self._request:
         self._proc = proc
@@ -265,7 +267,7 @@ class VideoPlayer:
   def _decode(self, request: int, path: Path, position: float, source: tuple[int, int] | None, paused: bool) -> bool:
     """Returns False if it couldn't get a single frame."""
     size = output_size(source)
-    frame_bytes = size[0] * size[1] * 4
+    frame_bytes = size[0] * size[1] * 3 // 2
 
     keyframe = None
     if path.suffix == ".hevc" and position > 0:

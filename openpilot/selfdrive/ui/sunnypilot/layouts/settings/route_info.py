@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from functools import cached_property
 from pathlib import Path
+from typing import Any
 
 import zstandard as zstd
 
@@ -24,6 +25,25 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.video_player import leav
 QLOG_FILES = ("qlog.zst", "qlog.bz2", "qlog")
 MAX_SAMPLE_GAP = 1.0  # seconds, the car's speed is unknown during longer gaps
 MIN_YEAR = 2024  # the clock isn't set yet if it's before this
+SAMPLE_RATE = 4  # per second, for what changes quickly
+MAX_SET_SPEED = 255  # km/h, means that it isn't set
+
+DISENGAGED = "disengaged"
+LEFT_BLINKER = 1
+RIGHT_BLINKER = 2
+
+
+@dataclass(frozen=True)
+class Sample:
+  """What was going on at one moment, for drawing on top of its frame."""
+  speed: float | None = None  # m/s, as the car shows it
+  set_speed: float | None = None  # km/h
+  status: str = DISENGAGED  # a value of UIStatus
+  left_blinker: bool = False
+  right_blinker: bool = False
+  position: tuple[float, float] | None = None  # latitude, longitude
+  road: str = ""
+  time: datetime | None = None
 
 
 @dataclass
@@ -34,8 +54,16 @@ class SegmentInfo:
   distance: float = 0.0  # meters
   moving_time: float = 0.0  # seconds
   engaged_time: float = 0.0  # seconds
-  speeds: list[float | None] = field(default_factory=list)  # m/s, for each second
-  engaged: list[bool | None] = field(default_factory=list)  # for each second
+  max_speed: float = 0.0  # m/s
+  # SAMPLE_RATE values for each second, the last one stays until there's a new one
+  speeds: list[float | None] = field(default_factory=list)  # m/s
+  set_speeds: list[float | None] = field(default_factory=list)  # km/h
+  statuses: list[str | None] = field(default_factory=list)
+  blinkers: list[int | None] = field(default_factory=list)
+  # for each second
+  positions: list[tuple[float, float] | None] = field(default_factory=list)
+  roads: list[str | None] = field(default_factory=list)
+  engaged: list[bool | None] = field(default_factory=list)
   first_position: tuple[float, float] | None = None  # latitude, longitude
   last_position: tuple[float, float] | None = None
   car: str = ""
@@ -86,7 +114,7 @@ class RouteInfo:
 
   @cached_property
   def max_speed(self) -> float:
-    return max((v for s in self.segments.values() for v in s.speeds if v is not None), default=0.0)
+    return max((s.max_speed for s in self.segments.values()), default=0.0)
 
   @cached_property
   def engaged_fraction(self) -> float:
@@ -126,12 +154,18 @@ class RouteInfo:
   def software(self) -> str:
     return " ".join(v for v in (self._first("version"), self._first("branch"), (self._first("commit") or "")[:8]) if v)
 
-  def at(self, segment: int, seconds: float) -> tuple[float | None, bool | None]:
-    """The speed in m/s and whether it was engaged, at a time in a segment."""
-    info, second = self.segments.get(segment), int(seconds)
-    if info is None or not 0 <= second < len(info.speeds):
-      return None, None
-    return info.speeds[second], info.engaged[second]
+  def at(self, segment: int, seconds: float) -> Sample | None:
+    """What was going on at a time in a segment, None if it isn't known."""
+    info = self.segments.get(segment)
+    index, second = int(seconds * SAMPLE_RATE), int(seconds)
+    if info is None or not 0 <= index < len(info.speeds):
+      return None
+    blinkers = info.blinkers[index] or 0
+    position = info.positions[second]
+    return Sample(info.speeds[index], info.set_speeds[index], info.statuses[index] or DISENGAGED,
+                  bool(blinkers & LEFT_BLINKER), bool(blinkers & RIGHT_BLINKER),
+                  (position[0], position[1]) if position is not None else None, info.roads[second] or "",
+                  to_datetime(info.start + seconds) if info.start is not None else None)
 
 
 def to_datetime(timestamp: float | None) -> datetime | None:
@@ -146,19 +180,44 @@ def read_log(path: Path) -> bytes:
   return bz2.decompress(data) if path.suffix == ".bz2" else data
 
 
+def fill(values: dict[int, Any], count: int) -> list:
+  """A list with each value repeated until the next one."""
+  filled, value = [], None
+  for i in range(count):
+    value = values.get(i, value)
+    filled.append(value)
+  return filled
+
+
+def get_status(state, mads, override_longitudinal: bool) -> str:
+  """The same as UIStateSP.update_status, which can't be imported without starting to listen to all services."""
+  enabled = state.enabled
+  if str(state.state) == "preEnabled":
+    return "override"
+  if str(state.state) == "overriding" and (mads is None or not mads.available or override_longitudinal):
+    return "override"
+  if mads is not None and str(mads.state) in ("paused", "overriding"):
+    return "override"
+  if mads is None or not mads.available:
+    return "engaged" if enabled else DISENGAGED
+  if mads.enabled:
+    return "engaged" if enabled else "lat_only"
+  return "long_only" if enabled else DISENGAGED
+
+
 def parse_qlog(data: bytes) -> SegmentInfo:
   # only needed in the process that reads the logs
   import capnp
   from openpilot.cereal import log
 
   info = SegmentInfo()
-  speeds: dict[int, float] = {}
-  engaged: dict[int, bool] = {}
+  samples: dict[str, dict[int, Any]] = {name: {} for name in ("speeds", "set_speeds", "statuses", "blinkers", "engaged", "positions", "roads")}
   start = last = None  # seconds since boot
   boot_time = gps_boot_time = None  # unix time
   last_speed: tuple[float, float] | None = None
   last_engaged: tuple[float, bool] | None = None
-  mads = False
+  mads = None
+  override_longitudinal = has_cluster_speed = False
 
   try:
     for event in log.Event.read_multiple_bytes(data):
@@ -174,29 +233,41 @@ def parse_qlog(data: bytes) -> SegmentInfo:
       if start is None:
         start = t
       last = t if last is None else max(last, t)
-      second = int(t - start)
+      second, index = int(t - start), int((t - start) * SAMPLE_RATE)
 
       if which == "carState":
-        speed = event.carState.vEgo
+        car_state = event.carState
+        speed = car_state.vEgo
         if last_speed is not None and 0 < (dt := t - last_speed[0]) <= MAX_SAMPLE_GAP:
           info.distance += abs(speed + last_speed[1]) / 2 * dt
           info.moving_time += dt if abs(speed) > 0.3 else 0.0
         last_speed = (t, speed)
-        speeds[second] = speed
+        has_cluster_speed = has_cluster_speed or car_state.vEgoCluster != 0.0
+        shown_speed = max(0.0, car_state.vEgoCluster if has_cluster_speed else speed)
+        info.max_speed = max(info.max_speed, shown_speed)
+        set_speed = car_state.vCruiseCluster
+        samples["speeds"][index] = shown_speed
+        samples["set_speeds"][index] = set_speed if 0 < set_speed < MAX_SET_SPEED else None
+        samples["blinkers"][index] = LEFT_BLINKER * car_state.leftBlinker + RIGHT_BLINKER * car_state.rightBlinker
       elif which == "selfdriveStateSP":
-        mads = event.selfdriveStateSP.mads.enabled
+        mads = event.selfdriveStateSP.mads
+      elif which == "onroadEvents":
+        override_longitudinal = any(e.overrideLongitudinal for e in event.onroadEvents)
       elif which == "selfdriveState":
-        is_engaged = event.selfdriveState.enabled or mads
+        is_engaged = event.selfdriveState.enabled or (mads is not None and mads.enabled)
         if last_engaged is not None and last_engaged[1] and 0 < (dt := t - last_engaged[0]) <= MAX_SAMPLE_GAP:
           info.engaged_time += dt
         last_engaged = (t, is_engaged)
-        engaged[second] = is_engaged
+        samples["engaged"][second] = is_engaged
+        samples["statuses"][index] = get_status(event.selfdriveState, mads, override_longitudinal)
+      elif which == "liveMapDataSP":
+        samples["roads"][second] = event.liveMapDataSP.roadName
       elif which == "carParams":
         info.car = event.carParams.carFingerprint
       elif which in ("gpsLocation", "gpsLocationExternal"):
         gps = getattr(event, which)
         if gps.hasFix:
-          info.last_position = (gps.latitude, gps.longitude)
+          info.last_position = samples["positions"][second] = (gps.latitude, gps.longitude)
           info.first_position = info.first_position or info.last_position
           gps_boot_time = gps_boot_time or gps.unixTimestampMillis * 1e-3 - t
   except capnp.KjException:
@@ -208,9 +279,10 @@ def parse_qlog(data: bytes) -> SegmentInfo:
       if boot is not None and datetime.fromtimestamp(boot + start, UTC).year >= MIN_YEAR:
         info.start = boot + start
         break
-    seconds = range(min(int(info.length) + 1, 2 * SEGMENT_SECONDS))
-    info.speeds = [speeds.get(s) for s in seconds]
-    info.engaged = [engaged.get(s) for s in seconds]
+    seconds = min(int(info.length) + 1, 2 * SEGMENT_SECONDS)
+    for name, values in samples.items():
+      rate = 1 if name in ("engaged", "positions", "roads") else SAMPLE_RATE
+      setattr(info, name, fill(values, seconds * rate))
   return info
 
 
