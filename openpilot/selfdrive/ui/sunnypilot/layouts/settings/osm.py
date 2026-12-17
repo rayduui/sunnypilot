@@ -51,8 +51,11 @@ class OSMLayout(Widget):
     self._update_btn = ListItemSP(tr("Database Update"), action_item=NoElideButtonAction(tr("CHECK"), enabled=True), callback=self._update_db)
     self._country_btn = ListItemSP(tr("Country"), action_item=NoElideButtonAction(tr("SELECT"), enabled=True), callback=lambda: self._select_region("Country"))
     self._state_btn = ListItemSP(tr("State"), action_item=NoElideButtonAction(tr("SELECT"), enabled=True), callback=lambda: self._select_region("State"))
+    self._camera_data_btn = ListItemSP(tr("Hong Kong Traffic Camera Data"), action_item=NoElideButtonAction(tr("UPDATE"), enabled=True),
+                                       callback=lambda: ui_state.params.put_bool("HkRoadDataUpdate", True))
 
-    self.items = [self._mapd_version, self._delete_maps_btn, self._progress, self._update_btn, self._country_btn, self._state_btn]
+    self.items = [self._mapd_version, self._delete_maps_btn, self._progress, self._update_btn, self._country_btn, self._state_btn,
+                  self._camera_data_btn]
 
   def _show_confirm(self, msg, confirm_text, func):
     gui_app.push_widget(ConfirmDialog(msg, confirm_text, callback=lambda res: func() if res == DialogResult.CONFIRM else None))
@@ -208,6 +211,18 @@ class OSMLayout(Widget):
       formatted = time_ago(dt)
       self._update_btn.action_item.set_value(tr("Last checked {}").format(formatted))
 
+  def _update_camera_data(self):
+    updating = ui_state.params.get_bool("HkRoadDataUpdate")
+    status = ui_state.params.get("HkRoadDataStatus") or {}
+    if updating:
+      value = tr("Updating...")
+    elif status.get("error"):
+      value = tr("Update failed")
+    else:
+      value = status.get("date") or ""
+    self._camera_data_btn.action_item.set_value(value)
+    self._camera_data_btn.action_item.set_enabled(ui_state.is_offroad() and not updating)
+
   def show_event(self):
     self._scroller.show_event()
 
@@ -216,6 +231,7 @@ class OSMLayout(Widget):
     if now - self._last_map_size_update >= 1.0:
       self._last_map_size_update = now
       self._update_labels()
+      self._update_camera_data()
 
   def _render(self, rect):
     self._scroller.render(rect)

@@ -16,6 +16,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper, config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
+from openpilot.sunnypilot.mapd.hk_cameras.road_data import RoadDataUpdater
 from openpilot.sunnypilot.mapd.live_map_data.osm_map_data import OsmMapData
 from openpilot.common.hardware.hw import Paths
 from openpilot.sunnypilot.mapd import MAPD_PATH
@@ -132,6 +133,7 @@ def main_thread():
 
   rk = Ratekeeper(1, print_delay_threshold=None)
   live_map_sp = OsmMapData()
+  road_data_updater = RoadDataUpdater(params)
 
   # Create folder needed for OSM
   try:
@@ -150,6 +152,12 @@ def main_thread():
       params.remove("Mapd_ClearCache")
 
     update_osm_db()
+
+    road_data_updater.update()
+    if road_data_updater.reload_needed:
+      road_data_updater.reload_needed = False
+      live_map_sp.reload_cameras()
+
     live_map_sp.tick()
     rk.keep_time()
 
