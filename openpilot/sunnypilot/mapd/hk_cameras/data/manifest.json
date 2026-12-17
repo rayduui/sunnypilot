@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "road_network_date": "2026-12-11",
+  "attribution": "Contains data from the Transport Department, HKSAR Government, via DATA.GOV.HK. Provided as is, without warranty.",
+  "files": {
+    "speed_cameras.json": {
+      "records": 164,
+      "bytes": 43633,
+      "sha256": "24522561f7585c852e95b9c5c26b5f4be9f5b0ae31fa035f9050beb77132dfe1"
+    },
+    "red_light_cameras.json": {
+      "records": 230,
+      "bytes": 59939,
+      "sha256": "65959ce030f863ba75182271b3502868acdfad132eba9eb41532b06b23cf4c14"
+    }
+  }
+}

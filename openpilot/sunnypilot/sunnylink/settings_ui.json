@@ -1466,6 +1466,26 @@
               "description": "A chime and on-screen alert will play when you are stopped, and the vehicle in front of you start moving. On-screen visual alert is only available on comma 3X. Note: This chime is only designed as a notification. It is the driver's responsibility to observe their environment and make decisions accordingly."
             },
             {
+              "key": "HkCameraAlert",
+              "widget": "option",
+              "title": "Traffic Camera Alerts (Hong Kong)",
+              "description": "A chime and on-screen alert will play ahead of fixed enforcement cameras listed by the Transport Department. Cameras in government tunnels and control areas are not in the list. Note: This is only a notification and can be missing or wrong. It never changes the speed of the car.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "Off"
+                },
+                {
+                  "value": 1,
+                  "label": "Speed"
+                },
+                {
+                  "value": 2,
+                  "label": "Speed & Red Light"
+                }
+              ]
+            },
+            {
               "key": "RainbowMode",
               "widget": "toggle",
               "title": "Tesla Rainbow Mode",

@@ -105,6 +105,16 @@ class VisualsLayout(Widget):
       )
       self._toggles[param] = toggle
 
+    self._camera_alert = multiple_button_item_sp(
+      title=lambda: tr("Traffic Camera Alerts (Hong Kong)"),
+      description=lambda: tr("A chime and on-screen alert will play ahead of fixed enforcement cameras listed by the Transport Department. " +
+                             "Cameras in government tunnels and control areas are not in the list." +
+                             "<br>Note: This is only a notification and can be missing or wrong. It never changes the speed of the car."),
+      buttons=[lambda: tr("Off"), lambda: tr("Speed"), lambda: tr("Speed & Red Light")],
+      param="HkCameraAlert",
+      button_width=420,
+      inline=False
+    )
     self._chevron_info = multiple_button_item_sp(
       title=lambda: tr("Display Metrics Below Chevron"),
       description="",
@@ -122,6 +132,7 @@ class VisualsLayout(Widget):
     )
 
     items = list(self._toggles.values()) + [
+      self._camera_alert,
       self._chevron_info,
       self._dev_ui_info,
     ]
@@ -133,6 +144,7 @@ class VisualsLayout(Widget):
     for param in self._toggle_defs:
       self._toggles[param].action_item.set_state(self._params.get_bool(param))
 
+    self._camera_alert.action_item.set_selected_button(ui_state.params.get("HkCameraAlert", return_default=True))
     self._dev_ui_info.action_item.set_selected_button(ui_state.params.get("DevUIInfo", return_default=True))
 
     if ui_state.has_longitudinal_control:

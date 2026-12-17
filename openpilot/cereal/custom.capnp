@@ -360,6 +360,8 @@ struct OnroadEventSP @0xda96579883444c35 {
     e2eChime @23;
     laneChangeRoadEdge @24;
     bigModelReady @25;
+    speedCameraAhead @26;
+    redLightCameraAhead @27;
   }
 }
 
@@ -462,6 +464,21 @@ struct LiveMapDataSP @0xf416ec09499d9d19 {
   speedLimitAhead @3 :Float32;
   speedLimitAheadDistance @4 :Float32;
   roadName @5 :Text;
+  trafficCamera @6 :TrafficCamera;
+
+  # next enforcement camera on the way, for notifications only
+  struct TrafficCamera {
+    valid @0 :Bool;
+    kind @1 :Kind;
+    distance @2 :Float32;  # m
+    speedLimit @3 :Float32;  # m/s, 0 if unknown
+    announceCount @4 :UInt32;  # goes up by one for each camera the driver should be told about
+
+    enum Kind {
+      speed @0;
+      redLight @1;
+    }
+  }
 }
 
 struct ModelDataV2SP @0xa1680744031fdb2d {
