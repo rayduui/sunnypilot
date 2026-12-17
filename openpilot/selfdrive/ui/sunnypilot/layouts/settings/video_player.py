@@ -56,6 +56,18 @@ class Snapshot:
   error: PlayerError | None = None
 
 
+def leave_ui_core() -> None:
+  """Applies to this thread and the processes it starts. The UI can move its threads back to its core, so repeat it for each process."""
+  if not COMMA_HARDWARE:
+    return
+  try:
+    drop_realtime()
+    os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), WORKER_NICENESS)
+    set_core_affinity(WORKER_CORES)
+  except OSError:
+    cloudlog.exception("failed to move a worker off the UI core")
+
+
 def output_size(source: tuple[int, int] | None) -> tuple[int, int]:
   if source is None:
     return FALLBACK_SIZE
@@ -145,6 +157,10 @@ class VideoPlayer:
   def snapshot(self) -> Snapshot:
     return self._snapshot
 
+  def source_size(self, path: Path) -> tuple[int, int] | None:
+    """The resolution of a file that was played before."""
+    return self._sizes.get(path)
+
   def start(self, path: Path, position: float = 0.0, paused: bool = False) -> None:
     """Play from position, or only show the frame there if paused. The previous frame stays until there's a new one."""
     with self._lock:
@@ -195,7 +211,7 @@ class VideoPlayer:
       return True
 
   def _spawn(self, request: int, cmd: list[str], stdin: int, stderr) -> subprocess.Popen | None:
-    self._leave_ui_core()
+    leave_ui_core()
     proc = subprocess.Popen(cmd, stdin=stdin, stdout=subprocess.PIPE, stderr=stderr)
     with self._lock:
       if request == self._request:
@@ -212,18 +228,6 @@ class VideoPlayer:
     if proc.stdout is not None:
       proc.stdout.close()
     proc.wait()
-
-  @staticmethod
-  def _leave_ui_core() -> None:
-    """Applies to this thread and the processes it starts. The UI can move its threads back to its core, so repeat it for each process."""
-    if not COMMA_HARDWARE:
-      return
-    try:
-      drop_realtime()
-      os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), WORKER_NICENESS)
-      set_core_affinity(WORKER_CORES)
-    except OSError:
-      cloudlog.exception("failed to move the video decoder off the UI core")
 
   def _run(self, request: int, path: Path, position: float, paused: bool) -> None:
     error = PlayerError.DECODE_FAILED
