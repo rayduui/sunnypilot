@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>sunnypilot</title>
+<style>
+  :root { --card: #1b1b1b; --control: #333; --text: #fff; --sub: #a6a6a6; --blue: #465bea; --green: #167f40; --light-green: #80d8a6; --red: #c92231; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0 auto; max-width: 620px; padding: 16px 16px calc(120px + env(safe-area-inset-bottom)); background: #000; color: var(--text);
+         font: 16px/1.4 Inter, -apple-system, Roboto, sans-serif; }
+  h1 { margin: 0; font-size: 24px; line-height: 1.2; }
+  h2 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
+  p { margin: 0; }
+  .sub { color: var(--sub); font-size: 14px; }
+  .card { margin-top: 12px; padding: 16px; border-radius: 16px; background: var(--card); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 14px; }
+  .stats b { display: block; font-size: 21px; line-height: 1.2; }
+  .stats small { color: var(--sub); font-size: 13px; }
+  button, a.file { border: 0; color: var(--text); font: inherit; text-decoration: none; cursor: pointer; }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #9aa6ff; outline-offset: 2px; }
+
+  /* the frame, with the same look as drive_hud.py. cqw is a hundredth of its width */
+  #preview { position: relative; overflow: hidden; margin: 16px 0 0; border-radius: 12px; background: #111; aspect-ratio: 16 / 9; container-type: inline-size; }
+  #frame { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .15s; }
+  #nothing { position: absolute; inset: 0; display: grid; place-items: center; color: var(--sub); }
+  #hud { position: absolute; inset: 0; font-weight: 700; text-align: center; line-height: 1; border: 1.25cqw solid transparent; }
+  #shade { position: absolute; inset: 0 0 auto; height: 28%; background: linear-gradient(rgba(0,0,0,.45), transparent); }
+  #hud-max { position: absolute; left: 2cqw; top: 1.7cqw; width: 10.4cqw; height: 10.7cqw; padding-top: 1.7cqw; border: .3cqw solid rgba(255,255,255,.3);
+             border-radius: 2.4cqw; background: rgba(0,0,0,.65); font-size: 5cqw; }
+  #hud-max small { display: block; margin-bottom: .7cqw; color: var(--light-green); font-size: 2.2cqw; font-weight: 600; }
+  #hud-speed { position: absolute; left: 0; right: 0; top: 4.6cqw; font-size: 10cqw; }
+  #hud-speed small { display: block; font-size: 3.6cqw; font-weight: 500; opacity: .8; }
+  #hud-road { position: absolute; left: 50%; top: .4cqw; transform: translateX(-50%); max-width: 60%; overflow: hidden; padding: .4cqw 1.2cqw;
+              border-radius: .6cqw; background: rgba(0,0,0,.47); color: rgba(255,255,255,.8); font-size: 2.5cqw; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+  .signal { position: absolute; top: 7cqw; width: 0; height: 0; border: 2.6cqw solid transparent; }
+  #hud-left { left: 29cqw; border-right-color: #2ecc55; border-left: 0; }
+  #hud-right { right: 29cqw; border-left-color: #2ecc55; border-right: 0; }
+  #hud-strip { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; padding: .8cqw 1.3cqw; background: rgba(0,0,0,.65);
+               font-size: 2cqw; font-weight: 500; white-space: nowrap; }
+
+  .segmented { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: #000; }
+  .segmented button { flex: 1; min-height: 44px; padding: 4px 6px; border-radius: 9px; background: transparent; color: var(--sub); }
+  .segmented button[aria-pressed=true] { background: var(--control); color: var(--text); font-weight: 600; }
+
+  #timeline { position: relative; height: 56px; margin: 16px 12px 4px; touch-action: none; }
+  #track { position: absolute; left: 0; right: 0; top: 20px; height: 16px; overflow: hidden; border-radius: 4px; background: #000; }
+  #track i { position: absolute; top: 0; bottom: 0; background: #5a5a5a; }
+  #track i.engaged { top: 11px; background: #23a857; }
+  #selection { position: absolute; top: 14px; height: 28px; border: solid var(--blue); border-width: 3px 0; background: rgba(70,91,234,.35); }
+  .handle { position: absolute; top: 4px; width: 44px; height: 48px; margin-left: -22px; padding: 0; background: none; touch-action: none; }
+  .handle::after { content: ""; position: absolute; left: 14px; top: 2px; width: 16px; height: 44px; border-radius: 6px; background: #fff; }
+  #times { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
+  .row + .row { margin-top: 8px; }
+  .switch { flex: none; position: relative; width: 56px; height: 32px; appearance: none; margin: 0; border-radius: 16px; background: var(--control); cursor: pointer; transition: background .15s; }
+  .switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch:checked { background: var(--green); }
+  .switch:checked::after { transform: translateX(24px); }
+  #items { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+  #items button { display: flex; flex-direction: column; justify-content: center; min-height: 58px; padding: 8px 12px; border: 2px solid transparent; border-radius: 12px;
+                  background: var(--control); text-align: left; line-height: 1.25; overflow: hidden; }
+  #items button small { overflow: hidden; max-width: 100%; color: var(--sub); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+  #items button[aria-pressed=true] { border-color: #23a857; background: #12331f; }
+  #items button:disabled { opacity: .45; cursor: default; }
+  a.file { display: flex; justify-content: space-between; align-items: center; min-height: 48px; padding: 0 14px; border-radius: 12px; background: var(--control); }
+  a.file + a.file { margin-top: 8px; }
+  .notes { margin: 20px 4px 0; }
+  .notes p + p { margin-top: 8px; }
+
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #000; border-top: 1px solid #2a2a2a; }
+  #bar div { display: flex; gap: 8px; max-width: 588px; margin: 0 auto; }
+  #save { position: relative; flex: 1; min-height: 56px; overflow: hidden; border-radius: 14px; background: var(--blue); font-weight: 600; }
+  #save.busy { background: var(--control); }
+  #save.error { background: var(--red); }
+  #save:disabled { opacity: .5; }
+  #save i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--blue); transition: width .4s; }
+  #save span { position: relative; display: block; }
+  #save small { font-size: 13px; font-weight: 400; opacity: .85; }
+  #cancel { padding: 0 18px; border-radius: 14px; background: var(--control); }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="when"></h1>
+  <p class="sub" id="about"></p>
+</header>
+
+<div id="preview">
+  <img id="frame" alt="">
+  <div id="nothing" hidden></div>
+  <div id="hud" hidden>
+    <div id="shade"></div>
+    <div id="hud-max"><small></small><span></span></div>
+    <div id="hud-speed"><span></span><small></small></div>
+    <div id="hud-road"></div>
+    <div id="hud-left" class="signal"></div><div id="hud-right" class="signal"></div>
+    <div id="hud-strip"></div>
+  </div>
+</div>
+<div class="stats" id="stats" hidden></div>
+
+<section class="card">
+  <h2 data-text="length"></h2>
+  <div class="segmented" id="presets"></div>
+  <div id="timeline">
+    <div id="track"></div><div id="selection"></div>
+    <button class="handle" id="from" role="slider"></button><button class="handle" id="to" role="slider"></button>
+  </div>
+  <div id="times"><span id="from-time"></span><b id="span"></b><span id="to-time"></span></div>
+</section>
+
+<section class="card">
+  <h2 data-text="camera"></h2>
+  <div class="segmented" id="cameras"></div>
+</section>
+
+<section class="card">
+  <label class="row"><span><b data-text="info"></b><br><span class="sub" id="info-hint"></span></span><input type="checkbox" class="switch" id="overlay"></label>
+  <div id="info-options">
+    <div id="items"></div>
+    <p class="sub" data-text="private"></p>
+  </div>
+</section>
+
+<section class="card" id="options">
+  <h2 data-text="options"></h2>
+  <label class="row" id="small-row"><span><span data-text="small"></span><br><span class="sub" data-text="small_hint"></span></span><input type="checkbox" class="switch" id="small"></label>
+  <label class="row" id="sound-row"><span><span data-text="sound"></span><br><span class="sub" data-text="sound_hint"></span></span><input type="checkbox" class="switch" id="sound" checked></label>
+</section>
+
+<section class="card" id="data" hidden>
+  <h2 data-text="data"></h2>
+  <a class="file" id="gpx"><span data-text="gpx"></span><span>↓</span></a>
+  <a class="file" id="csv"><span data-text="csv"></span><span>↓</span></a>
+</section>
+
+<div class="notes sub"><p data-text="keep"></p><p data-text="hint"></p></div>
+
+<div id="bar"><div>
+  <button id="save"><i></i><span id="save-text"></span><span><small id="save-detail"></small></span></button>
+  <button id="cancel" hidden data-text="cancel"></button>
+</div></div>
+
+<script>
+"use strict";
+const config = /*CONFIG*/null;
+const text = config.text;
+const base = location.pathname;
+const $ = id => document.getElementById(id);
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const ITEMS = ["speed", "set_speed", "status", "signals", "time", "road", "position", "car"];
+const STATUS_COLORS = {disengaged: "#122839", override: "#89928d", engaged: "#167f40", lat_only: "#00c8c8", long_only: "#961ca8"};
+
+const minute = Math.floor(config.current / 60) * 60;
+const state = {
+  camera: config.cameras[0].id, start: minute, end: Math.min(minute + 60, config.duration), at: config.current,
+  items: new Set(["speed", "set_speed", "status", "signals", "time"]), info: null, job: null,
+};
+
+document.querySelectorAll("[data-text]").forEach(e => e.textContent = text[e.dataset.text]);
+document.title = text.title;
+
+const clock = s => {
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, pad = n => String(n).padStart(2, "0");
+  return (h ? h + ":" + pad(m) : m) + ":" + pad(s % 60);
+};
+const size = b => b < 1e6 ? Math.round(b / 1e3) + " KB" : b < 1e9 ? Math.round(b / 1e6) + " MB" : (b / 1e9).toFixed(1) + " GB";
+const speed = v => Math.round(v * (config.metric ? 3.6 : 2.236936));
+const unit = config.metric ? "km/h" : "mph";
+const position = p => p.map((v, i) => Math.abs(v).toFixed(5) + "° " + (i ? (v < 0 ? "W" : "E") : (v < 0 ? "S" : "N"))).join("  ");
+const stamp = t => {
+  const d = new Date(t * 1000), pad = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}  ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+};
+const camera = () => config.cameras.find(c => c.id === state.camera);
+const overlay = () => $("overlay").checked && state.items.size > 0;
+const sampleAt = t => state.info && state.info.samples ? state.info.samples[Math.floor(t)] : null;
+
+// how many seconds of the selection have video
+const videoSeconds = () => camera().parts.reduce((sum, p) => sum + Math.max(0, Math.min(state.end, p + 60) - Math.max(state.start, p)), 0);
+
+function makeButtons(parent, entries, select) {
+  for (const [id, name] of entries) {
+    const button = document.createElement("button");
+    button.textContent = name;
+    button.dataset.id = id;
+    button.addEventListener("click", () => select(id));
+    parent.append(button);
+  }
+}
+const press = (parent, id) => parent.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.id === id));
+
+// *** preview ***
+
+let frameTimer, shownFrame;
+function showFrame() {
+  const source = `${base}frame/${state.camera}/${Math.floor(state.at)}.jpg`;
+  if (source === shownFrame) return;
+  shownFrame = source;
+  clearTimeout(frameTimer);
+  // not for every step while dragging
+  frameTimer = setTimeout(() => {
+    const hasVideo = camera().parts.some(p => state.at >= p && state.at < p + 60);
+    $("nothing").hidden = hasVideo;
+    $("nothing").textContent = text.no_video;
+    $("frame").hidden = !hasVideo;
+    if (hasVideo) {
+      $("frame").style.opacity = .6;
+      $("frame").src = source;
+    }
+  }, 180);
+}
+$("frame").addEventListener("load", e => {
+  e.target.style.opacity = 1;
+  $("preview").style.aspectRatio = e.target.naturalWidth + " / " + e.target.naturalHeight;
+});
+$("frame").addEventListener("error", e => { e.target.hidden = true; $("nothing").hidden = false; $("nothing").textContent = text.no_video; });
+
+function showHud() {
+  const s = sampleAt(state.at), on = id => state.items.has(id);
+  $("hud").hidden = !overlay() || !s;
+  if ($("hud").hidden) return;
+  const [v, set, status, left, right, road, place, time] = s;
+  $("hud").style.borderColor = on("status") ? STATUS_COLORS[status] || STATUS_COLORS.disengaged : "transparent";
+  $("hud-max").hidden = !on("set_speed");
+  $("hud-max").children[0].textContent = text.max;
+  $("hud-max").children[0].style.color = set === null ? "#a6a6a6" : status === "engaged" ? "" : "#919b95";
+  $("hud-max").children[1].textContent = set === null ? "–" : Math.round(set * (config.metric ? 1 : .621371));
+  $("hud-max").children[1].style.color = set === null ? "#727272" : "";
+  $("hud-speed").hidden = !on("speed") || v === null;
+  $("hud-speed").children[0].textContent = v === null ? "" : speed(v);
+  $("hud-speed").children[1].textContent = unit;
+  $("hud-road").hidden = !on("road") || !road;
+  $("hud-road").textContent = road;
+  $("hud-left").hidden = !on("signals") || !left;
+  $("hud-right").hidden = !on("signals") || !right;
+  $("shade").hidden = !["speed", "set_speed", "signals", "road"].some(on);
+  const strip = [on("time") && time && stamp(time), on("position") && place && position(place), on("car") && state.info.car].filter(Boolean);
+  $("hud-strip").hidden = !strip.length;
+  $("hud-strip").replaceChildren(...strip.map(t => { const e = document.createElement("span"); e.textContent = t; return e; }));
+}
+
+// *** length ***
+
+function setRange(start, end, at) {
+  state.start = Math.max(0, Math.min(Math.round(start), config.duration - 1));
+  state.end = Math.min(config.duration, Math.max(Math.round(end), state.start + 1));
+  state.at = Math.max(state.start, Math.min(at, state.end - 1));
+  update();
+}
+
+const PRESETS = {
+  minute: () => [minute, Math.min(minute + 60, config.duration)],
+  ten: () => { const start = Math.max(0, Math.min(minute - 240, config.duration - 600)); return [start, start + 600]; },
+  whole: () => [0, config.duration],
+};
+makeButtons($("presets"), Object.keys(PRESETS).filter(p => p !== "ten" || config.duration > 600).map(p => [p, text[p]]), p => {
+  const [start, end] = PRESETS[p]();
+  setRange(start, end, state.at);
+});
+
+for (const id of ["from", "to"]) {
+  const handle = $(id);
+  const move = t => id === "from" ? setRange(Math.min(t, state.end - 1), state.end, Math.min(t, state.end - 1)) : setRange(state.start, Math.max(t, state.start + 1), t - 1);
+  handle.setAttribute("aria-label", text[id]);
+  handle.addEventListener("pointerdown", e => { handle.setPointerCapture(e.pointerId); handle.style.zIndex = 2; $(id === "from" ? "to" : "from").style.zIndex = 1; });
+  handle.addEventListener("pointermove", e => {
+    if (!handle.hasPointerCapture(e.pointerId)) return;
+    const rect = $("timeline").getBoundingClientRect();
+    move((e.clientX - rect.left) / rect.width * config.duration);
+  });
+  handle.addEventListener("keydown", e => {
+    const step = {ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10}[e.key];
+    if (!step) return;
+    e.preventDefault();
+    move((id === "from" ? state.start : state.end) + step);
+  });
+}
+
+function drawTrack() {
+  const bar = (start, end, name) => {
+    const e = document.createElement("i");
+    e.className = name;
+    e.style.left = start / config.duration * 100 + "%";
+    e.style.width = (end - start) / config.duration * 100 + "%";
+    return e;
+  };
+  $("track").replaceChildren(...camera().parts.map(p => bar(p, p + 60, "")), ...((state.info && state.info.spans) || []).map(s => bar(s[0], s[1], "engaged")));
+}
+
+// *** camera and info ***
+
+makeButtons($("cameras"), config.cameras.map(c => [c.id, c.name]), id => { state.camera = id; drawTrack(); update(); });
+makeButtons($("items"), ITEMS.map(i => [i, text[i]]), id => { state.items.has(id) ? state.items.delete(id) : state.items.add(id); update(); });
+$("items").querySelectorAll("button").forEach(b => b.append(document.createElement("small")));
+for (const id of ["overlay", "small", "sound"]) $(id).addEventListener("change", update);
+
+function showItems() {
+  const s = sampleAt(state.at), samples = (state.info && state.info.samples) || [];
+  const values = s ? {
+    speed: s[0] === null ? "" : speed(s[0]) + " " + unit, set_speed: s[1] === null ? "–" : Math.round(s[1] * (config.metric ? 1 : .621371)) + " " + unit,
+    status: "", signals: "", time: s[7] ? stamp(s[7]) : "", road: s[5], position: s[6] ? position(s[6]) : "", car: state.info.car,
+  } : {};
+  const missing = {
+    road: !samples.some(x => x && x[5]), position: !samples.some(x => x && x[6]), car: !(state.info && state.info.car), time: !samples.some(x => x && x[7]),
+  };
+  $("items").querySelectorAll("button").forEach(b => {
+    const id = b.dataset.id, none = Boolean(state.info && missing[id]);
+    b.disabled = none;
+    if (none) state.items.delete(id);
+    b.setAttribute("aria-pressed", state.items.has(id));
+    b.lastChild.textContent = none ? text.none : values[id] || "";
+  });
+}
+
+// *** everything ***
+
+function update() {
+  const percent = t => t / config.duration * 100 + "%", hasLogs = Boolean(state.info && state.info.has_logs);
+  $("from").style.left = percent(state.start);
+  $("to").style.left = percent(state.end);
+  $("selection").style.left = percent(state.start);
+  $("selection").style.width = percent(state.end - state.start);
+  $("from-time").textContent = clock(state.start);
+  $("to-time").textContent = clock(state.end);
+  $("span").textContent = clock(state.end - state.start);
+  for (const [id, value] of [["from", state.start], ["to", state.end]]) {
+    $(id).setAttribute("aria-valuemin", 0);
+    $(id).setAttribute("aria-valuemax", config.duration);
+    $(id).setAttribute("aria-valuenow", value);
+    $(id).setAttribute("aria-valuetext", clock(value));
+  }
+  press($("presets"), Object.keys(PRESETS).find(p => { const [a, b] = PRESETS[p](); return a === state.start && b === state.end; }));
+  press($("cameras"), state.camera);
+
+  $("overlay").disabled = !hasLogs;
+  if (state.info && !hasLogs) $("overlay").checked = false;
+  showItems();
+  const limit = text.info_limit.replace("{}", config.maxOverlay / 60), tooLong = overlay() && state.end - state.start > config.maxOverlay;
+  $("info-hint").textContent = !state.info ? text.reading : !hasLogs ? text.none : text.info_hint + " " + limit;
+  $("info-options").hidden = !$("overlay").checked;
+  $("small-row").hidden = !overlay() || state.camera === "qcamera";
+  $("sound-row").hidden = state.camera !== "qcamera";
+  $("options").hidden = $("small-row").hidden && $("sound-row").hidden;
+  $("gpx").href = `${base}data/${state.start}-${state.end}.gpx`;
+  $("csv").href = `${base}data/${state.start}-${state.end}.csv`;
+  $("data").hidden = !hasLogs;
+  $("gpx").hidden = !(hasLogs && state.info.samples.some(x => x && x[6]));
+  showFrame();
+  showHud();
+
+  if (state.job) return;
+  const seconds = videoSeconds();
+  $("save").className = "";
+  $("save").disabled = tooLong || !seconds;
+  $("save-text").textContent = text.export;
+  $("save-detail").textContent = tooLong ? limit : !seconds ? text.no_video :
+    `${clock(seconds)}  •  ~${size(camera().rate * seconds * (overlay() && state.camera === "qcamera" ? 4 : 1))}`;
+}
+
+function showDrive() {
+  const info = state.info, first = info && info.samples && info.samples.find(x => x && x[7]);
+  const start = new Date((first ? first[7] - info.samples.indexOf(first) : config.start) * 1000);
+  $("when").textContent = start.toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
+  $("about").textContent = [clock(config.duration), info && info.car].filter(Boolean).join("  •  ");
+  if (!info || !info.has_logs) return;
+  const distance = info.distance / 1000 * (config.metric ? 1 : .621371);
+  const stats = [[distance.toFixed(1) + (config.metric ? " km" : " mi"), text.distance], [Math.round(info.engaged * 100) + "%", text.engaged], [speed(info.top) + " " + unit, text.top]];
+  $("stats").hidden = false;
+  $("stats").replaceChildren(...stats.map(([value, name]) => {
+    const e = document.createElement("div"), b = document.createElement("b"), small = document.createElement("small");
+    b.textContent = value; small.textContent = name; e.append(b, small);
+    return e;
+  }));
+}
+
+async function loadInfo() {
+  while (true) {
+    try {
+      const info = await (await fetch(base + "info")).json();
+      if (info.complete) { state.info = info; break; }
+    } catch (e) { /* try again */ }
+    await wait(700);
+  }
+  $("overlay").checked = state.info.has_logs;
+  showDrive();
+  drawTrack();
+  update();
+}
+
+// *** saving ***
+
+function showJob(name, title, detail, progress) {
+  $("save").className = name;
+  $("save").disabled = false;
+  $("save-text").textContent = title;
+  $("save-detail").textContent = detail;
+  $("save").firstChild.style.width = progress + "%";
+  $("cancel").hidden = name !== "busy";
+}
+
+async function save() {
+  if (state.job) return;
+  const job = state.job = {id: null};
+  showJob("busy", text.preparing, "", 0);
+  let result = "lost";
+  try {
+    const spec = {
+      camera: state.camera, start: state.start, end: state.end, items: overlay() ? [...state.items] : [], small: $("small").checked, sound: $("sound").checked,
+      utc_offset: -new Date(config.start * 1000).getTimezoneOffset(),
+    };
+    const response = await fetch(base + "export", {method: "POST", body: JSON.stringify(spec)});
+    if (!response.ok) throw 0;
+    job.id = (await response.json()).id;
+    if (state.job !== job) fetch(base + "cancel/" + job.id, {method: "POST"});  // it was cancelled before it had an id
+    const started = performance.now();
+    while (state.job === job) {
+      const status = await (await fetch(base + "status/" + job.id)).json();
+      if (state.job !== job) return;
+      result = status.state;
+      if (result !== "waiting") break;
+      const seconds = (performance.now() - started) / 1000, left = status.progress > 4 ? seconds / status.progress * (100 - status.progress) : 0;
+      showJob("busy", text.preparing, status.progress + "%" + (left > 3 ? `  •  ${clock(left)} ${text.left}` : ""), status.progress);
+      await wait(500);
+    }
+  } catch (e) {
+    result = "lost";
+  }
+  if (state.job !== job) return;
+  if (result === "ready") location.href = base + "video/" + job.id;
+  showJob(result === "ready" ? "" : "error", text[result] || text.lost, "", 0);
+  state.job = null;
+}
+
+$("save").addEventListener("click", save);
+$("cancel").addEventListener("click", () => {
+  const job = state.job;
+  state.job = null;
+  if (job && job.id) fetch(base + "cancel/" + job.id, {method: "POST"}).catch(() => {});
+  $("cancel").hidden = true;
+  $("save").firstChild.style.width = 0;
+  update();
+});
+
+showDrive();
+drawTrack();
+update();
+loadInfo();
+</script>
+</body>
+</html>
