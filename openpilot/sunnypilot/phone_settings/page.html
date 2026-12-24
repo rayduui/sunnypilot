@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>sunnypilot settings</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --card: #1b1b1b; --control: #333; --text: #fff; --sub: #a6a6a6; --blue: #465bea; --green: #167f40; --red: #c92231; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0 auto; max-width: 620px; padding: 16px 16px calc(80px + env(safe-area-inset-bottom)); background: #000; color: var(--text);
+         font: 16px/1.4 Inter, -apple-system, Roboto, sans-serif; }
+  h1 { margin: 0 0 12px; font-size: 24px; line-height: 1.2; }
+  h2 { margin: 24px 4px 8px; font-size: 15px; font-weight: 600; color: var(--sub); }
+  button, select { border: 0; color: var(--text); font: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #9aa6ff; outline-offset: 2px; }
+
+  nav { position: sticky; top: 0; z-index: 1; display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 8px 16px; background: #000; scrollbar-width: none; }
+  nav::-webkit-scrollbar { display: none; }
+  nav button { flex: none; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--card); color: var(--sub); }
+  nav button[aria-pressed=true] { background: var(--blue); color: var(--text); font-weight: 600; }
+
+  .card { border-radius: 16px; background: var(--card); }
+  .item { padding: 12px 16px; }
+  .item + .item { border-top: 1px solid #2c2c2c; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
+  .row > span { min-width: 0; overflow-wrap: anywhere; }
+  .off .row > span, .off .segmented { opacity: .5; }
+  details { color: var(--sub); font-size: 14px; }
+  summary { display: inline-block; min-height: 32px; padding: 5px 0; cursor: pointer; }
+  details p { margin: 0 0 4px; white-space: pre-line; }
+
+  .switch { flex: none; position: relative; width: 56px; height: 32px; appearance: none; margin: 0; border-radius: 16px; background: var(--control); cursor: pointer; transition: background .15s; }
+  .switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch:checked { background: var(--green); }
+  .switch:checked::after { transform: translateX(24px); }
+  :disabled { opacity: .45; cursor: default; }
+  .stepper { flex: none; display: flex; align-items: center; gap: 4px; }
+  .stepper button { width: 44px; height: 44px; border-radius: 12px; background: var(--control); font-size: 22px; }
+  .stepper output { min-width: 76px; text-align: center; font-variant-numeric: tabular-nums; }
+  .segmented { display: flex; gap: 4px; margin: 4px 0; padding: 4px; border-radius: 12px; background: #000; }
+  .segmented button { flex: 1; min-height: 44px; padding: 4px 6px; border-radius: 9px; background: transparent; color: var(--sub); }
+  .segmented button[aria-pressed=true] { background: var(--control); color: var(--text); font-weight: 600; }
+  select { max-width: 50%; min-height: 44px; padding: 0 12px; border-radius: 12px; background: var(--control); }
+
+  #message { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 588px; margin: 0 auto; padding: 14px 16px;
+             border-radius: 14px; background: var(--red); font-weight: 600; }
+  #message[hidden] { display: none; }
+  dialog { max-width: 480px; width: calc(100% - 32px); padding: 20px; border: 0; border-radius: 16px; background: var(--card); color: var(--text); }
+  dialog::backdrop { background: rgba(0,0,0,.7); }
+  dialog h2 { margin: 0 0 8px; font-size: 18px; color: var(--text); }
+  dialog p { white-space: pre-line; }
+  dialog div { display: flex; gap: 8px; }
+  dialog button { flex: 1; min-height: 48px; border-radius: 12px; background: var(--control); }
+  dialog #confirm-yes { background: var(--blue); font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>sunnypilot settings</h1>
+<nav id="tabs"></nav>
+<main id="main"></main>
+<div id="message" role="status" hidden></div>
+<dialog id="confirm"><h2 id="confirm-title"></h2><p id="confirm-text"></p><div><button id="confirm-no">Cancel</button><button id="confirm-yes">Turn on</button></div></dialog>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const REFRESH = 5000, TIMEOUT = 6000, STEP_DELAY = 500;
+let state = null, tab = null, busy = 0, version = 0;
+let pending = null;  // the stepper value that isn't sent yet
+const opened = new Set();
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function message(text) {
+  $("message").textContent = text || "";
+  $("message").hidden = !text;
+}
+
+async function request(path, options = {}) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), TIMEOUT);
+  try {
+    const response = await fetch(path, {...options, signal: abort.signal});
+    return {ok: response.ok, data: await response.json()};
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const LOST = "Can't reach the device. It has to be on the same Wi-Fi and not driving.";
+
+async function refresh() {
+  if (busy || pending || document.hidden) return;
+  const before = version;
+  try {
+    const {ok, data} = await request("state");
+    if (before !== version || busy || pending) return;  // something was changed since
+    if (!ok) throw new Error();
+    if (!data.offroad) message("Settings can't be changed while driving");
+    else message("");
+    if (JSON.stringify(data) !== JSON.stringify(state)) { state = data; render(); }
+  } catch { message(LOST); }
+}
+
+async function change(key, value) {
+  busy++; version++;
+  let error = null;
+  try {
+    const {ok, data} = await request("change", {method: "POST", body: JSON.stringify({key, value})});
+    if (ok) state = data;
+    else error = data.error;
+  } catch { error = LOST; }
+  busy--;
+  render();  // also puts a control back that couldn't be changed
+  if (error) {
+    message(error);
+    setTimeout(refresh, 3000);
+  } else message("");
+}
+
+function flush() {
+  if (!pending) return;
+  const {key, value, timer} = pending;
+  clearTimeout(timer);
+  pending = null;
+  change(key, value);
+}
+
+function send(key, value) {
+  flush();
+  change(key, value);
+}
+
+function confirmed(item) {
+  $("confirm-title").textContent = item.title;
+  $("confirm-text").textContent = item.description;
+  const dialog = $("confirm");
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise(resolve => dialog.addEventListener("close", () => resolve(dialog.returnValue === "yes"), {once: true}));
+}
+$("confirm-yes").onclick = () => $("confirm").close("yes");
+$("confirm-no").onclick = () => $("confirm").close("");
+
+function toggle(item) {
+  const input = el("input", {type: "checkbox", className: "switch", checked: item.value, disabled: !item.enabled, ariaLabel: item.title});
+  input.onchange = async () => {
+    const value = input.checked;
+    if (value && item.confirm && !await confirmed(item)) { input.checked = false; return; }
+    send(item.key, value);
+  };
+  return input;
+}
+
+function stepper(item) {
+  const digits = (String(item.step).split(".")[1] || "").length;
+  const text = v => `${v.toFixed(digits)}${item.unit ? " " + item.unit : ""}`;
+  let value = item.value;
+  const output = el("output", {textContent: text(value)});
+  const buttons = [-1, 1].map(direction => {
+    const button = el("button", {textContent: direction < 0 ? "−" : "+", ariaLabel: `${item.title} ${direction < 0 ? "down" : "up"}`});
+    button.onclick = () => {
+      if (pending && pending.key !== item.key) flush();
+      // to the grid the device accepts, even if the value was between two steps
+      const steps = Math.round((value - item.min) / item.step) + direction;
+      value = Number(Math.min(item.max, Math.max(item.min, item.min + steps * item.step)).toFixed(6));
+      output.textContent = text(value);
+      update();
+      if (pending) clearTimeout(pending.timer);
+      pending = {key: item.key, value, timer: setTimeout(flush, STEP_DELAY)};  // once for several taps
+    };
+    return button;
+  });
+  const update = () => {
+    buttons[0].disabled = !item.enabled || value <= item.min;
+    buttons[1].disabled = !item.enabled || value >= item.max;
+  };
+  update();
+  return el("div", {className: "stepper"}, buttons[0], output, buttons[1]);
+}
+
+function choice(item) {
+  const select = el("select", {disabled: !item.enabled, ariaLabel: item.title}, ...item.options.map((o, i) => el("option", {value: i, textContent: o.label})));
+  select.selectedIndex = item.options.findIndex(o => o.value === item.value);
+  select.onchange = () => send(item.key, item.options[select.selectedIndex].value);
+  return select;
+}
+
+function segmented(item) {
+  return el("div", {className: "segmented"}, ...item.options.map(o => {
+    const button = el("button", {textContent: o.label, disabled: !item.enabled, ariaPressed: String(o.value === item.value)});
+    button.onclick = () => send(item.key, o.value);
+    return button;
+  }));
+}
+
+function row(item) {
+  const line = el("div", {className: "row"}, el("span", {textContent: item.title}));
+  const node = el("div", {className: item.enabled ? "item" : "item off"}, line);
+  if (item.widget === "toggle") line.append(toggle(item));
+  else if (!item.options) line.append(stepper(item));
+  else if (item.options.length <= 3) node.append(segmented(item));
+  else line.append(choice(item));
+  if (item.description) {
+    const details = el("details", {open: opened.has(item.key)}, el("summary", {textContent: "About"}), el("p", {textContent: item.description}));
+    details.ontoggle = () => details.open ? opened.add(item.key) : opened.delete(item.key);
+    node.append(details);
+  }
+  return node;
+}
+
+function render() {
+  if (!state) return;
+  if (!state.panels.some(p => p.label === tab)) tab = state.panels[0]?.label;
+  const scroll = $("tabs").scrollLeft;
+  $("tabs").replaceChildren(...state.panels.map(p => {
+    const button = el("button", {textContent: p.label, ariaPressed: String(p.label === tab)});
+    button.onclick = () => { flush(); tab = p.label; render(); window.scrollTo(0, 0); };
+    return button;
+  }));
+  $("tabs").scrollLeft = scroll;
+  const panel = state.panels.find(p => p.label === tab);
+  $("main").replaceChildren(...(panel ? panel.groups : []).flatMap(g => [
+    ...(g.title ? [el("h2", {textContent: g.title})] : []), el("div", {className: "card"}, ...g.items.map(row)),
+  ]));
+}
+
+document.addEventListener("visibilitychange", () => document.hidden ? flush() : refresh());
+setInterval(refresh, REFRESH);
+refresh();
+</script>
+</body>
+</html>

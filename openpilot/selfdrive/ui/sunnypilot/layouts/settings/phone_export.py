@@ -15,7 +15,6 @@ import secrets
 import shutil
 import signal
 import socket
-import struct
 import subprocess
 import sys
 import tempfile
@@ -51,34 +50,11 @@ MAX_BODY = 10_000  # bytes
 FRAME_WIDTH = 960
 FRAME_TIMEOUT = 20  # seconds
 
-SIOCGIFADDR = 0x8915
-LAN_INTERFACES = ("wl", "en", "eth")
-
 # Prepared videos are temporary copies. The deleter removes the oldest drives when space runs out, so big
 # copies need enough space to not cause that.
 SMALL_CLIP = 200_000_000  # bytes
 CACHE_SIZE = 500_000_000
 SOCKET_TIMEOUT = 60  # seconds
-
-
-def lan_address() -> str | None:
-  """The device's IPv4 address on Wi-Fi or ethernet, never the cellular one. Also works for its own hotspot."""
-  names = sorted((name for _, name in socket.if_nameindex() if name.startswith(LAN_INTERFACES)), key=lambda n: not n.startswith("wl"))
-  with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-    if PC:
-      try:
-        s.connect(("192.0.2.1", 9))  # only picks the interface, UDP doesn't send anything to connect
-        return s.getsockname()[0]
-      except OSError:
-        return None
-
-    import fcntl
-    for name in names:
-      try:
-        return socket.inet_ntoa(fcntl.ioctl(s.fileno(), SIOCGIFADDR, struct.pack("256s", name.encode()[:15]))[20:24])
-      except OSError:
-        continue  # has no address
-  return None
 
 
 def default_folder() -> Path:

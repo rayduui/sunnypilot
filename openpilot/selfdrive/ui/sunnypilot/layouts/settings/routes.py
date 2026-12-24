@@ -20,10 +20,11 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.route_library import (
   camera_file, find_routes, format_clock, format_size, next_playable, segment_at_time,
 )
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.drive_hud import STATUS_COLORS, DriveHud, draw_frame, format_position
-from openpilot.selfdrive.ui.sunnypilot.layouts.settings.phone_export import ExportActivity, PhoneExport, lan_address
+from openpilot.selfdrive.ui.sunnypilot.layouts.settings.phone_export import ExportActivity, PhoneExport
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.route_info import RouteInfo, RouteInfoLoader
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.video_player import CAMERA_FPS, PlayerError, PlayerState, Snapshot, VideoPlayer
 from openpilot.selfdrive.ui.ui_state import device, ui_state
+from openpilot.sunnypilot.phone_settings.link import lan_address
 from openpilot.system.ui.lib.application import FontWeight, MouseEvent, MousePos, TextAlignment, gui_app
 from openpilot.system.ui.lib.multilang import tr, trn
 from openpilot.system.ui.lib.scroll_panel import GuiScrollPanel
