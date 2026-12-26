@@ -640,6 +640,27 @@ class TestModelFetcher(OpenpilotTestCase):
     fetch.assert_called_once_with("qcom")
     assert [bundle.ref for bundle in first] == [bundle.ref for bundle in second] == ["bbb"]
 
+  def test_failed_fetch_backs_off_and_recovers(self):
+    params = manifest_params({"bundles": [manifest_bundle("small", "aaa")]})
+    cached = params.get.side_effect
+    params.get.side_effect = lambda key: 0 if "LastSyncTime" in key else cached(key)
+    fetcher = ModelFetcher(params)
+    now = 100.0
+    attempts = []
+    with mock.patch("openpilot.sunnypilot.models.fetcher.time.monotonic", side_effect=lambda: now):
+      with mock.patch.object(fetcher, "_fetch_and_cache_models", side_effect=lambda _: attempts.append(now)):
+        for _ in range(60):
+          assert [bundle.ref for bundle in fetcher.get_bundles_for_source("qcom")] == ["aaa"]
+          now += 1.0
+      assert attempts == [100.0, 102.0, 106.0, 114.0, 129.0, 144.0, 159.0]
+
+      now = 200.0
+      with self.refetch(fetcher, manifest_bundle("small2", "ddd")) as fetch:
+        # the next expiry fetches right away again
+        for _ in range(2):
+          assert [bundle.ref for bundle in fetcher.get_bundles_for_source("qcom")] == ["ddd"]
+        assert fetch.call_count == 2
+
 
 def ref_of(bundle) -> str | None:
   return None if bundle is None else bundle.ref

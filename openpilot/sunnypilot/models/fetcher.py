@@ -120,6 +120,9 @@ class ModelFetcher:
     "chestnut": (MODEL_URL_CHESTNUT, "_Chestnut"),
   }
 
+  # Below the UI's MODEL_SYNC_TIMEOUT, so a refresh by the user is always tried before its spinner gives up
+  MAX_RETRY_DELAY = 15.0
+
   def __init__(self, params: Params):
     self.params = params
     self.model_parser = ModelParser()
@@ -128,6 +131,8 @@ class ModelFetcher:
       for source, (_, suffix) in self.MODEL_SOURCES.items()
     }
     self._refetched: set[str] = set()
+    self._retry_delay: dict[str, float] = {}  # by source, only while its fetches fail
+    self._next_retry: dict[str, float] = {}
     self.params.put("ModelManager_ActiveJson", {
       "qcom": self.MODEL_URL,
       "chestnut": self.MODEL_URL_CHESTNUT,
@@ -142,6 +147,8 @@ class ModelFetcher:
     Returns None on transport errors. Raises on 404 and other fatal HTTP errors.
     """
     model_url, _ = self.MODEL_SOURCES[source]
+    # only the first failure in a row is worth a warning: a whole drive can be offline
+    log_failure = cloudlog.debug if source in self._retry_delay else cloudlog.warning
     try:
       response = requests.get(model_url, timeout=10)
 
@@ -161,11 +168,11 @@ class ModelFetcher:
       return parsed
 
     except ConnectionError as e:
-      cloudlog.warning(f"DNS/connection error while fetching models: {e}")
+      log_failure(f"DNS/connection error while fetching models: {e}")
     except SSLError as e:
-      cloudlog.warning(f"SSL error while fetching models: {e}")
+      log_failure(f"SSL error while fetching models: {e}")
     except RequestException as e:
-      cloudlog.warning(f"Request transport error while fetching models: {e}")
+      log_failure(f"Request transport error while fetching models: {e}")
     except Exception as e:
       cloudlog.exception(f"Unexpected error fetching models: {e}")
 
@@ -204,14 +211,21 @@ class ModelFetcher:
         self._refetched.add(source)
         cloudlog.warning(f"Cached models for {source} not valid; refetching once")
 
-    fetched_bundles = self._fetch_and_cache_models(source)
-    if fetched_bundles is not None:
-      return fetched_bundles
+    if time.monotonic() >= self._next_retry.get(source, 0.0):
+      fetched_bundles = self._fetch_and_cache_models(source)
+      if fetched_bundles is not None:
+        self._retry_delay.pop(source, None)
+        self._next_retry.pop(source, None)
+        return fetched_bundles
 
-    if not cached_data:
-      cloudlog.warning("Failed to fetch fresh data and no cache available")
+      if source not in self._retry_delay:
+        if cached_data:
+          cloudlog.warning("Failed to fetch fresh data. Using expired cache as fallback")
+        else:
+          cloudlog.warning("Failed to fetch fresh data and no cache available")
+      self._retry_delay[source] = min(self._retry_delay.get(source, 1.0) * 2, self.MAX_RETRY_DELAY)
+      self._next_retry[source] = time.monotonic() + self._retry_delay[source]
 
-    cloudlog.warning("Failed to fetch fresh data. Using expired cache as fallback")
     try:
       return self.model_parser.parse_models(cached_data)
     except Exception:
