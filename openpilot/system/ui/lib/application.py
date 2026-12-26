@@ -752,9 +752,11 @@ class GuiApplication(GuiApplicationExt):
   def _font_file_covers(self, font_file: str, chars: frozenset[str]) -> bool:
     key = (font_file, chars)
     if key not in self._cjk_coverage:
-      # raylib leaves out the glyphs that a font file doesn't have
-      font = self._load_font_file(font_file, 8, chars)
-      self._cjk_coverage[key] = font is not None and font.glyphCount == len(chars)
+      # raylib leaves out the glyphs that a font file doesn't have, and can crash or hang when that's all of them.
+      # Every font has an "A", so there's always one to load.
+      probe = chars | {"A"}
+      font = self._load_font_file(font_file, 8, probe)
+      self._cjk_coverage[key] = font is not None and font.glyphCount == len(probe)
       if font is not None:
         rl.unload_font(font)
     return self._cjk_coverage[key]

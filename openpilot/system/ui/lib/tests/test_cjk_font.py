@@ -24,6 +24,7 @@ class FakeFonts:
     if self.fail:
       return SimpleNamespace(texture=SimpleNamespace(id=0), glyphCount=0)
     found = [c for c in codepoints if name == CJK_LAST_RESORT_FONT or chr(c) in self.noto_chars]
+    assert found, "raylib can crash when a font has none of the characters"
     return SimpleNamespace(texture=SimpleNamespace(id=100 + len(self.loaded)), glyphCount=len(found), name=name)
 
   def unload(self, font):
@@ -65,6 +66,9 @@ class TestCjkFont(OpenpilotTestCase):
   def test_uses_noto_only_when_it_has_every_glyph(self):
     assert self.app.cjk_font_for("中山").name == NOTO_FONTS["zh-CHS"]
     assert self.app.cjk_font_for("中山路").name == CJK_LAST_RESORT_FONT
+
+  def test_noto_without_any_of_the_glyphs(self):
+    assert self.app.cjk_font_for("路口").name == CJK_LAST_RESORT_FONT
 
   def test_language_picks_the_noto_font(self):
     self.language.language = "ja"
