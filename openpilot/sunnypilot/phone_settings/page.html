@@ -3,89 +3,198 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f2f5" media="(prefers-color-scheme: light)">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>sunnypilot settings</title>
+<meta name="apple-mobile-web-app-title" content="sunnypilot">
+<meta name="format-detection" content="telephone=no">
+<title>sunnypilot</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { --card: #1b1b1b; --control: #333; --text: #fff; --sub: #a6a6a6; --blue: #465bea; --green: #167f40; --red: #c92231; }
+  :root { --page: #000; --card: #1b1b1d; --control: #38383b; --line: #2d2d30; --text: #fff; --sub: #a6a6ab; --link: #9aa6ff;
+          --blue: #465bea; --green: #1f8f4c; --good: #4cc97b; --warn: #f0b429; --bad: #ff7a7f; --severe: #4a1518; --notice: #3b2f10; --tabs: rgba(20,20,22,.96); }
+  @media (prefers-color-scheme: light) {
+    :root { --page: #f2f2f5; --card: #fff; --control: #e3e3e8; --line: #e6e6ea; --text: #111; --sub: #62626a; --link: #3447c9;
+            --good: #16743a; --warn: #855800; --bad: #b81c26; --severe: #fde3e4; --notice: #fff1cc; --tabs: rgba(255,255,255,.96); }
+  }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body { margin: 0 auto; max-width: 620px; padding: 16px 16px calc(80px + env(safe-area-inset-bottom)); background: #000; color: var(--text);
-         font: 16px/1.4 Inter, -apple-system, Roboto, sans-serif; }
-  h1 { margin: 0 0 12px; font-size: 24px; line-height: 1.2; }
-  h2 { margin: 24px 4px 8px; font-size: 15px; font-weight: 600; color: var(--sub); }
-  button, select { border: 0; color: var(--text); font: inherit; }
-  button { cursor: pointer; }
-  button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #9aa6ff; outline-offset: 2px; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0 auto; max-width: 620px; min-height: 100vh; background: var(--page); color: var(--text); font: 16px/1.4 -apple-system, Inter, Roboto, sans-serif;
+         padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: 28px; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
+  h2 { margin: 28px 4px 8px; font-size: 15px; font-weight: 600; color: var(--sub); }
+  h2 + .hint { margin: -4px 4px 8px; }
+  button, select, input { border: 0; color: var(--text); font: inherit; }
+  button { padding: 0; background: none; cursor: pointer; touch-action: manipulation; }
+  :focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+  svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .hint { color: var(--sub); font-size: 14px; }
+  .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
 
-  nav { position: sticky; top: 0; z-index: 1; display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 8px 16px; background: #000; scrollbar-width: none; }
-  nav::-webkit-scrollbar { display: none; }
-  nav button { flex: none; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--card); color: var(--sub); }
-  nav button[aria-pressed=true] { background: var(--blue); color: var(--text); font-weight: 600; }
+  header { padding: 20px 4px 12px; }
+  header .hint { margin-top: 2px; }
+  .back { display: flex; align-items: center; min-height: 44px; margin: -8px 0 0 -8px; padding-right: 12px; color: var(--link); }
 
-  .card { border-radius: 16px; background: var(--card); }
-  .item { padding: 12px 16px; }
-  .item + .item { border-top: 1px solid #2c2c2c; }
+  #tabs { position: fixed; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; background: var(--tabs); border-top: 1px solid var(--line);
+          padding: 4px env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #tabs button { flex: 1; max-width: 200px; min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--sub); font-size: 12px; }
+  #tabs button[aria-current=page] { color: var(--link); font-weight: 600; }
+
+  .card { overflow: hidden; border-radius: 16px; background: var(--card); }
+  .card + .card { margin-top: 12px; }
+  .item { padding: 10px 16px; }
+  .item + .item, .link + .link, .fact + .fact { border-top: 1px solid var(--line); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
-  .row > span { min-width: 0; overflow-wrap: anywhere; }
-  .off .row > span, .off .segmented { opacity: .5; }
-  details { color: var(--sub); font-size: 14px; }
-  summary { display: inline-block; min-height: 32px; padding: 5px 0; cursor: pointer; }
-  details p { margin: 0 0 4px; white-space: pre-line; }
+  .row > :first-child { min-width: 0; overflow-wrap: anywhere; }
+  .off .title { color: var(--sub); }
+  .about { display: block; width: 100%; padding: 0 0 6px; text-align: left; color: var(--sub); font-size: 14px; }
+  .about span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-line; }
+  .about[aria-expanded=true] span { display: block; }
+  .about.long::after { content: "More"; display: block; padding: 4px 0; color: var(--link); }
+  .about.long[aria-expanded=true]::after { content: "Less"; }
 
-  .switch { flex: none; position: relative; width: 56px; height: 32px; appearance: none; margin: 0; border-radius: 16px; background: var(--control); cursor: pointer; transition: background .15s; }
-  .switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .link { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 10px 12px 10px 16px; text-align: left; }
+  .link:active { background: var(--control); }
+  .link > div { flex: 1; min-width: 0; }
+  .link > svg { flex: none; color: var(--sub); }
+  .link > svg:first-child { color: var(--link); }
+
+  .fact { display: flex; justify-content: space-between; gap: 16px; padding: 12px 16px; }
+  .fact dt { flex: none; color: var(--sub); }
+  .fact dd { min-width: 0; margin: 0; text-align: right; overflow-wrap: anywhere; }
+  .fact dd.id { font: 14px/1.6 ui-monospace, Menlo, monospace; -webkit-user-select: all; user-select: all; }
+  dl { margin: 0; }
+
+  .alert { display: flex; gap: 12px; padding: 14px 16px; border-radius: 16px; margin-bottom: 12px; background: var(--notice); white-space: pre-line; overflow-wrap: anywhere; }
+  .alert.severe { background: var(--severe); }
+  .alert svg { flex: none; color: var(--warn); }
+  .alert.severe svg { color: var(--bad); }
+  .alert > div { min-width: 0; }
+
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); padding: 16px 8px; text-align: center; }
+  .tiles b { display: block; font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .tiles span { color: var(--sub); font-size: 14px; }
+  .meter { height: 10px; margin: 6px 0 8px; border-radius: 5px; overflow: hidden; background: var(--control); }
+  .meter div { height: 100%; border-radius: 5px; background: var(--blue); }
+
+  .search { position: relative; margin-bottom: 16px; }
+  .search svg { position: absolute; left: 14px; top: 12px; color: var(--sub); pointer-events: none; }
+  .search input { width: 100%; height: 48px; padding: 0 16px 0 48px; border-radius: 14px; background: var(--card); appearance: none; }
+  .search input::placeholder { color: var(--sub); opacity: 1; }
+
+  .switch { flex: none; position: relative; width: 56px; height: 32px; appearance: none; margin: 6px 0; border-radius: 16px; background: var(--control); cursor: pointer; transition: background .15s; }
+  .switch::before { content: ""; position: absolute; inset: -8px; }
+  .switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .15s; }
   .switch:checked { background: var(--green); }
   .switch:checked::after { transform: translateX(24px); }
   :disabled { opacity: .45; cursor: default; }
+  .about:disabled { opacity: 1; }
   .stepper { flex: none; display: flex; align-items: center; gap: 4px; }
-  .stepper button { width: 44px; height: 44px; border-radius: 12px; background: var(--control); font-size: 22px; }
-  .stepper output { min-width: 76px; text-align: center; font-variant-numeric: tabular-nums; }
-  .segmented { display: flex; gap: 4px; margin: 4px 0; padding: 4px; border-radius: 12px; background: #000; }
-  .segmented button { flex: 1; min-height: 44px; padding: 4px 6px; border-radius: 9px; background: transparent; color: var(--sub); }
+  .stepper button { width: 48px; height: 44px; border-radius: 12px; background: var(--control); font-size: 22px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .stepper output { min-width: 72px; text-align: center; font-variant-numeric: tabular-nums; }
+  .segmented { display: flex; gap: 4px; margin: 4px 0 8px; padding: 4px; border-radius: 12px; background: var(--page); }
+  .segmented button { flex: 1; min-width: 0; min-height: 44px; padding: 4px 6px; border-radius: 9px; color: var(--sub); overflow-wrap: anywhere; }
   .segmented button[aria-pressed=true] { background: var(--control); color: var(--text); font-weight: 600; }
-  select { max-width: 50%; min-height: 44px; padding: 0 12px; border-radius: 12px; background: var(--control); }
+  select { max-width: 50%; min-height: 44px; padding: 0 12px; border-radius: 12px; background: var(--control); text-overflow: ellipsis; }
 
-  #message { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 588px; margin: 0 auto; padding: 14px 16px;
-             border-radius: 14px; background: var(--red); font-weight: 600; }
+  #message { position: fixed; z-index: 3; left: 16px; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); max-width: 588px; margin: 0 auto; padding: 14px 16px;
+             border-radius: 14px; background: #c92231; color: #fff; font-weight: 600; }
   #message[hidden] { display: none; }
-  dialog { max-width: 480px; width: calc(100% - 32px); padding: 20px; border: 0; border-radius: 16px; background: var(--card); color: var(--text); }
-  dialog::backdrop { background: rgba(0,0,0,.7); }
-  dialog h2 { margin: 0 0 8px; font-size: 18px; color: var(--text); }
-  dialog p { white-space: pre-line; }
-  dialog div { display: flex; gap: 8px; }
-  dialog button { flex: 1; min-height: 48px; border-radius: 12px; background: var(--control); }
-  dialog #confirm-yes { background: var(--blue); font-weight: 600; }
+  dialog { max-width: 588px; width: calc(100% - 24px); margin: auto auto calc(12px + env(safe-area-inset-bottom)); padding: 20px; border: 0; border-radius: 20px; background: var(--card); color: var(--text); }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog h2 { margin: 0 0 8px; font-size: 19px; color: var(--text); }
+  dialog p { max-height: 45vh; overflow-y: auto; white-space: pre-line; }
+  dialog div { display: flex; gap: 8px; margin-top: 20px; }
+  dialog button { flex: 1; min-height: 50px; border-radius: 12px; background: var(--control); }
+  dialog #confirm-yes { background: var(--blue); color: #fff; font-weight: 600; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
-<h1>sunnypilot settings</h1>
-<nav id="tabs"></nav>
+<header id="header"></header>
 <main id="main"></main>
+<nav id="tabs" aria-label="Main"></nav>
 <div id="message" role="status" hidden></div>
-<dialog id="confirm"><h2 id="confirm-title"></h2><p id="confirm-text"></p><div><button id="confirm-no">Cancel</button><button id="confirm-yes">Turn on</button></div></dialog>
+<dialog id="confirm" aria-labelledby="confirm-title"><h2 id="confirm-title"></h2><p id="confirm-text"></p><div><button id="confirm-no">Cancel</button><button id="confirm-yes">Turn on</button></div></dialog>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const REFRESH = 5000, TIMEOUT = 6000, STEP_DELAY = 500;
-let state = null, tab = null, busy = 0, version = 0;
+const REFRESH = 5000, TIMEOUT = 6000, DRIVES_TIMEOUT = 30000, STEP_DELAY = 500, HOLD_DELAY = 450, HOLD_REPEAT = 90;
+const LOST = "Can't reach the device. It has to be on the same Wi-Fi and not driving.";
+const data = {state: null, information: null, drives: null};
+let busy = 0, version = 0, query = "";
 let pending = null;  // the stepper value that isn't sent yet
-const opened = new Set();
+let holding = false;
+const opened = new Set(), loading = new Set();
+
+const ICONS = {
+  info: "M12 11v5M12 8v.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0",
+  settings: "M4 7h9M17 7h3M4 17h3M11 17h9M17 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0M11 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
+  drives: "M8 3 4 21M16 3l4 18M12 4v3M12 11v3M12 18v3",
+  next: "m9 5 7 7-7 7", back: "m15 5-7 7 7 7",
+  search: "m20 20-4.5-4.5M17 10.500a6.500 6.500 0 1 1-13 0 6.500 6.500 0 0 1 13 0",
+  alert: "M12 9v5M12 17v.01M10.300 4 2.500 18a2 2 0 0 0 1.700 3h15.600a2 2 0 0 0 1.700-3L13.700 4a2 2 0 0 0-3.400 0",
+  steering: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M14.500 12a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0M3 11l6.500 1M21 11l-6.500 1M12 14.500V21",
+  cruise: "M4 18a9 9 0 1 1 16 0M12 14l4-5M12 14v.01",
+  display: "M4 5h16v11H4zM9 20h6M12 16v4",
+  visuals: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
+  toggles: "M8 7h8a5 5 0 0 1 0 10H8A5 5 0 0 1 8 7M18 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
+  device: "M3 7h18v10H3zM7 12v.01M11 12h6",
+  software: "M12 4v11M7 10l5 5 5-5M4 20h16",
+  developer: "m8 7-5 5 5 5M16 7l5 5-5 5",
+  vehicle: "M4 16v-4l2-6h12l2 6v4zM4 12h16M6 16v3M18 16v3M7.500 14v.01M16.500 14v.01",
+};
+const TABS = [["info", "Info"], ["settings", "Settings"], ["drives", "Drives"]];
+const DEVICES = {tici: "comma three", tizi: "comma 3X", mici: "comma four", pc: "PC"};
 
 function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
+  const {data: attributes, ...rest} = props;
+  const node = Object.assign(document.createElement(tag), rest);
+  Object.assign(node.dataset, attributes);
+  node.append(...children.filter(c => c != null));
   return node;
 }
 
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", ICONS[name] || ICONS.settings);
+  svg.append(path);
+  return svg;
+}
+
 function message(text) {
-  $("message").textContent = text || "";
+  if ($("message").textContent !== (text || "")) $("message").textContent = text || "";
   $("message").hidden = !text;
 }
 
-async function request(path, options = {}) {
+// *** formats ***
+
+const number = v => v.toLocaleString();
+const size = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
+function duration(seconds) {
+  const minutes = Math.round(seconds / 60), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
+  if (days) return `${days} d ${hours % 24} h`;
+  return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+}
+function ago(timestamp) {
+  const minutes = Math.floor((Date.now() / 1000 - timestamp) / 60);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} h ago`;
+  const days = Math.floor(minutes / 1440);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}
+
+// *** the device ***
+
+async function request(path, options = {}, timeout = TIMEOUT) {
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), TIMEOUT);
+  const timer = setTimeout(() => abort.abort(), timeout);
   try {
     const response = await fetch(path, {...options, signal: abort.signal});
     return {ok: response.ok, data: await response.json()};
@@ -94,31 +203,37 @@ async function request(path, options = {}) {
   }
 }
 
-const LOST = "Can't reach the device. It has to be on the same Wi-Fi and not driving.";
-
 async function refresh() {
-  if (busy || pending || document.hidden) return;
-  const before = version;
+  const before = version, {tab} = route();
+  const name = {info: "information", settings: "state", drives: "drives"}[tab];
+  if (loading.has(name) || busy || pending || holding || document.hidden) return;
+  loading.add(name);
   try {
-    const {ok, data} = await request("state");
-    if (before !== version || busy || pending) return;  // something was changed since
-    if (!ok) throw new Error();
-    if (!data.offroad) message("Settings can't be changed while driving");
-    else message("");
-    if (JSON.stringify(data) !== JSON.stringify(state)) { state = data; render(); }
-  } catch { message(LOST); }
+    const result = await request(name, {}, name === "drives" ? DRIVES_TIMEOUT : TIMEOUT);
+    if (!result.ok) throw new Error();
+    if (before === version && !busy && !pending && !holding) {  // nothing was changed since
+      if (route().tab === tab) message(name === "state" && !result.data.offroad ? "Settings can't be changed while driving" : "");
+      if (JSON.stringify(result.data) !== JSON.stringify(data[name])) {
+        data[name] = result.data;
+        if (route().tab === tab) render();
+      }
+    }
+  } catch {
+    if (route().tab === tab) message(LOST);
+  }
+  loading.delete(name);
 }
 
 async function change(key, value) {
   busy++; version++;
   let error = null;
   try {
-    const {ok, data} = await request("change", {method: "POST", body: JSON.stringify({key, value})});
-    if (ok) state = data;
-    else error = data.error;
+    const result = await request("change", {method: "POST", body: JSON.stringify({key, value})});
+    if (result.ok) data.state = result.data;
+    else error = result.data.error;
   } catch { error = LOST; }
   busy--;
-  render();  // also puts a control back that couldn't be changed
+  if (!pending && !holding) render();  // also puts a control back that couldn't be changed
   if (error) {
     message(error);
     setTimeout(refresh, 3000);
@@ -138,6 +253,8 @@ function send(key, value) {
   change(key, value);
 }
 
+// *** settings ***
+
 function confirmed(item) {
   $("confirm-title").textContent = item.title;
   $("confirm-text").textContent = item.description;
@@ -150,7 +267,8 @@ $("confirm-yes").onclick = () => $("confirm").close("yes");
 $("confirm-no").onclick = () => $("confirm").close("");
 
 function toggle(item) {
-  const input = el("input", {type: "checkbox", className: "switch", checked: item.value, disabled: !item.enabled, ariaLabel: item.title});
+  const input = el("input", {type: "checkbox", className: "switch", checked: item.value, disabled: !item.enabled, ariaLabel: item.title, data: {focus: item.key}});
+  input.setAttribute("role", "switch");
   input.onchange = async () => {
     const value = input.checked;
     if (value && item.confirm && !await confirmed(item)) { input.checked = false; return; }
@@ -162,11 +280,11 @@ function toggle(item) {
 function stepper(item) {
   const digits = (String(item.step).split(".")[1] || "").length;
   const text = v => `${v.toFixed(digits)}${item.unit ? " " + item.unit : ""}`;
-  let value = item.value;
+  let value = pending?.key === item.key ? pending.value : item.value;
   const output = el("output", {textContent: text(value)});
   const buttons = [-1, 1].map(direction => {
-    const button = el("button", {textContent: direction < 0 ? "−" : "+", ariaLabel: `${item.title} ${direction < 0 ? "down" : "up"}`});
-    button.onclick = () => {
+    const button = el("button", {textContent: direction < 0 ? "−" : "+", ariaLabel: `${item.title} ${direction < 0 ? "down" : "up"}`, data: {focus: `${item.key} ${direction}`}});
+    const step = () => {
       if (pending && pending.key !== item.key) flush();
       // to the grid the device accepts, even if the value was between two steps
       const steps = Math.round((value - item.min) / item.step) + direction;
@@ -176,6 +294,19 @@ function stepper(item) {
       if (pending) clearTimeout(pending.timer);
       pending = {key: item.key, value, timer: setTimeout(flush, STEP_DELAY)};  // once for several taps
     };
+    // keeps going while it's held
+    let timer = null, repeated = false;
+    const stop = () => { clearTimeout(timer); timer = null; holding = false; };
+    const repeat = () => {
+      if (button.disabled || !button.isConnected) return stop();
+      repeated = holding = true;
+      step();
+      timer = setTimeout(repeat, HOLD_REPEAT);
+    };
+    button.onpointerdown = e => { if (e.button === 0) { stop(); repeated = false; timer = setTimeout(repeat, HOLD_DELAY); } };
+    button.onpointerup = button.onpointerleave = button.onpointercancel = stop;
+    button.oncontextmenu = e => e.preventDefault();
+    button.onclick = e => { if (!repeated || e.detail === 0) step(); repeated = false; };
     return button;
   });
   const update = () => {
@@ -187,53 +318,249 @@ function stepper(item) {
 }
 
 function choice(item) {
-  const select = el("select", {disabled: !item.enabled, ariaLabel: item.title}, ...item.options.map((o, i) => el("option", {value: i, textContent: o.label})));
+  const select = el("select", {disabled: !item.enabled, ariaLabel: item.title, data: {focus: item.key}}, ...item.options.map((o, i) => el("option", {value: i, textContent: o.label})));
   select.selectedIndex = item.options.findIndex(o => o.value === item.value);
   select.onchange = () => send(item.key, item.options[select.selectedIndex].value);
   return select;
 }
 
 function segmented(item) {
-  return el("div", {className: "segmented"}, ...item.options.map(o => {
-    const button = el("button", {textContent: o.label, disabled: !item.enabled, ariaPressed: String(o.value === item.value)});
+  const group = el("div", {className: "segmented", ariaLabel: item.title}, ...item.options.map((o, i) => {
+    const button = el("button", {textContent: o.label, disabled: !item.enabled, ariaPressed: String(o.value === item.value), data: {focus: `${item.key} ${i}`}});
     button.onclick = () => send(item.key, o.value);
     return button;
   }));
+  group.setAttribute("role", "group");
+  return group;
 }
 
-function row(item) {
-  const line = el("div", {className: "row"}, el("span", {textContent: item.title}));
+function setting(item) {
+  const title = el("span", {className: "title", textContent: item.title});
+  const line = el("div", {className: "row"}, title);
   const node = el("div", {className: item.enabled ? "item" : "item off"}, line);
   if (item.widget === "toggle") line.append(toggle(item));
   else if (!item.options) line.append(stepper(item));
   else if (item.options.length <= 3) node.append(segmented(item));
   else line.append(choice(item));
+  if (!item.enabled && data.state.offroad) node.append(el("p", {className: "hint", textContent: "Locked by another setting or your car"}));
   if (item.description) {
-    const details = el("details", {open: opened.has(item.key)}, el("summary", {textContent: "About"}), el("p", {textContent: item.description}));
-    details.ontoggle = () => details.open ? opened.add(item.key) : opened.delete(item.key);
-    node.append(details);
+    const about = el("button", {className: "about", ariaExpanded: String(opened.has(item.key)), data: {focus: `${item.key} about`}}, el("span", {textContent: item.description}));
+    about.onclick = () => {
+      if (!opened.delete(item.key)) opened.add(item.key);
+      about.ariaExpanded = String(opened.has(item.key));
+    };
+    node.append(about);
   }
   return node;
 }
 
-function render() {
-  if (!state) return;
-  if (!state.panels.some(p => p.label === tab)) tab = state.panels[0]?.label;
-  const scroll = $("tabs").scrollLeft;
-  $("tabs").replaceChildren(...state.panels.map(p => {
-    const button = el("button", {textContent: p.label, ariaPressed: String(p.label === tab)});
-    button.onclick = () => { flush(); tab = p.label; render(); window.scrollTo(0, 0); };
-    return button;
-  }));
-  $("tabs").scrollLeft = scroll;
-  const panel = state.panels.find(p => p.label === tab);
-  $("main").replaceChildren(...(panel ? panel.groups : []).flatMap(g => [
-    ...(g.title ? [el("h2", {textContent: g.title})] : []), el("div", {className: "card"}, ...g.items.map(row)),
-  ]));
+// a description that's cut off gets a button to read the rest
+function markLong() {
+  for (const about of document.querySelectorAll(".about")) {
+    const text = about.firstChild;
+    about.classList.toggle("long", about.ariaExpanded === "true" || text.scrollHeight > text.clientHeight + 1);
+    about.disabled = !about.classList.contains("long");
+  }
 }
 
+function link(name, title, hint, target) {
+  const node = el("button", {className: "link", data: {focus: target}}, icon(name),
+                  el("div", {}, el("div", {textContent: title}), hint ? el("div", {className: "hint", textContent: hint}) : null), icon("next"));
+  node.onclick = () => { location.hash = target; };
+  return node;
+}
+
+function searched() {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = data.state.panels.flatMap(p => {
+    const items = p.groups.flatMap(g => g.items.filter(i => {
+      const text = `${i.title} ${i.description} ${g.title} ${p.label}`.toLowerCase();
+      return words.every(w => text.includes(w));
+    }));
+    return items.length ? [el("h2", {textContent: p.label}), el("div", {className: "card"}, ...items.map(setting))] : [];
+  });
+  return found.length ? found : [el("p", {className: "hint", textContent: `No settings match “${query.trim()}”.`})];
+}
+
+function settingsList() {
+  if (query.trim()) return searched();
+  return [el("div", {className: "card"}, ...data.state.panels.map(p => link(p.id, p.label, p.description, `settings/${p.id}`)))];
+}
+
+function settingsPage() {
+  const results = el("div", {id: "results"}, ...settingsList());
+  const input = el("input", {type: "search", placeholder: "Search settings", ariaLabel: "Search settings", value: query, enterKeyHint: "search", autocomplete: "off", data: {focus: "search"}});
+  input.oninput = () => { flush(); query = input.value; results.replaceChildren(...settingsList()); markLong(); };
+  input.onkeydown = e => { if (e.key === "Enter") input.blur(); };  // hides the keyboard
+  return [el("div", {className: "search"}, icon("search"), input), results];
+}
+
+function panelPage(panel) {
+  return panel.groups.flatMap(g => [...(g.title ? [el("h2", {textContent: g.title})] : []), el("div", {className: "card"}, ...g.items.map(setting))]);
+}
+
+// *** information ***
+
+function facts(title, rows) {
+  const shown = rows.filter(([, value]) => value != null && value !== "");
+  if (!shown.length) return [];
+  return [el("h2", {textContent: title}), el("dl", {className: "card"}, ...shown.map(([name, value, style]) =>
+    el("div", {className: "fact"}, el("dt", {textContent: name}), el("dd", {textContent: value, className: style || ""}))))];
+}
+
+function updateFact(software) {
+  const checked = software.checked ? `, checked ${ago(software.checked)}` : "";
+  return {
+    off: ["Turned off"], busy: [software.progress], ready: ["Ready, restart the device to install", "good"], failed: ["Last check failed", "bad"],
+    available: ["Available to download", "warn"], current: [`Up to date${checked}`, "good"], unknown: ["Not checked yet"],
+  }[software.update];
+}
+
+function statsCard(title, stats, metric) {
+  if (!stats) return [];
+  const tile = (value, name) => el("div", {}, el("b", {textContent: number(value)}), el("span", {textContent: name}));
+  return [el("h2", {textContent: title}), el("div", {className: "card tiles"},
+    tile(stats.drives, stats.drives === 1 ? "drive" : "drives"), tile(stats.distance, metric ? "km" : "miles"), tile(stats.hours, stats.hours === 1 ? "hour" : "hours"))];
+}
+
+function storageCard(storage) {
+  if (!storage) return [];
+  const used = storage.total - storage.free, percent = Math.round(100 * used / storage.total);
+  const bar = el("div");
+  bar.style.width = `${percent}%`;
+  return [el("h2", {textContent: "Storage"}), el("div", {className: "card item"},
+    el("div", {className: "row"}, el("span", {textContent: `${size(storage.free)} free`}), el("span", {className: "hint", textContent: `${percent}% of ${size(storage.total)} used`})),
+    el("div", {className: "meter"}, bar), el("p", {className: "hint", textContent: "The oldest drives are deleted when it gets full."}))];
+}
+
+function angle(degrees, positive, negative) {
+  return `${Math.abs(degrees).toFixed(1)}° ${degrees > 0 ? positive : negative}`;
+}
+
+function temperature(celsius, metric) {
+  return metric ? `${Math.round(celsius)} °C` : `${Math.round(celsius * 1.8 + 32)} °F`;
+}
+
+function infoPage() {
+  const {alerts, car, software, model, device, storage, stats, calibration, metric} = data.information;
+  return [
+    ...(alerts || []).map(a => el("div", {className: a.severe ? "alert severe" : "alert"}, icon("alert"), el("div", {textContent: a.text}))),
+    ...statsCard("Past week", stats?.week, metric), ...statsCard("All time", stats?.all, metric),
+    ...facts("Driving", [
+      ["Car", car ? car.name : "Not known yet"],
+      ["Gas and brakes", car && (car.longitudinal ? "sunnypilot" : "The car's own cruise control")],
+      ["Driving model", model || "Default"],
+      ["Camera angle", calibration ? `${angle(calibration.pitch, "down", "up")}, ${angle(calibration.yaw, "left", "right")}` : "Not calibrated"],
+    ]),
+    ...(software ? facts("Software", [
+      ["Update", ...updateFact(software)], ["Version", software.version], ["Branch", software.branch],
+      ["Commit", [software.commit, software.date].filter(Boolean).join(", ")],
+    ]) : []),
+    ...storageCard(storage),
+    ...(device ? facts("Device", [
+      ["Model", DEVICES[device.type] || device.type],
+      ["Temperature", device.temperature && temperature(device.temperature, metric)],
+      ["Memory used", device.memory != null ? `${device.memory}%` : null],
+      ["Running for", device.uptime && duration(device.uptime)],
+      ["Address", location.hostname],
+      ["AGNOS", device.os], ["Dongle ID", device.dongle_id, "id"], ["sunnylink ID", device.sunnylink_id, "id"], ["Serial", device.serial, "id"],
+    ]) : []),
+  ];
+}
+
+// *** drives ***
+
+function drivesPage() {
+  const {count, drives} = data.drives;
+  if (!count) return [el("p", {className: "hint", textContent: "No drives are stored on the device."})];
+  const days = new Map();
+  for (const drive of drives) {
+    const day = new Date(drive.start * 1000).toLocaleDateString([], {weekday: "long", day: "numeric", month: "long"});
+    if (!days.has(day)) days.set(day, []);
+    days.get(day).push(drive);
+  }
+  const drive = d => el("div", {className: "item"},
+    el("div", {className: "row"},
+      el("div", {}, el("div", {textContent: new Date(d.start * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}),
+         el("div", {className: "hint", textContent: [size(d.size), d.bookmarks ? `${d.bookmarks} bookmarked` : "", d.external ? "external storage" : ""].filter(Boolean).join(" · ")})),
+      el("span", {textContent: duration(d.seconds)})));
+  return [
+    ...[...days].flatMap(([day, list]) => [el("h2", {textContent: day}), el("div", {className: "card"}, ...list.map(drive))]),
+    el("p", {className: "hint", style: "margin: 16px 4px 0", textContent:
+      `${count > drives.length ? `The newest ${drives.length} of ${count} drives. ` : ""}To watch or download a drive, open Routes in the device's settings.`}),
+  ];
+}
+
+// *** pages ***
+
+function route() {
+  const [tab, panel] = location.hash.slice(1).split("/");
+  return {tab: TABS.some(([id]) => id === tab) ? tab : "info", panel};
+}
+
+function page() {
+  const {tab, panel: id} = route();
+  if (tab === "drives") {
+    const all = data.drives;
+    return ["Drives", all?.count ? `${number(all.count)} stored, ${duration(all.seconds)}, ${size(all.size)}` : "", all && drivesPage];
+  }
+  if (tab === "info") return [data.information?.car?.name || "sunnypilot", data.information ? "Parked and connected" : "", data.information && infoPage];
+  const panel = data.state?.panels.find(p => p.id === id);
+  return panel ? [panel.label, panel.description, () => panelPage(panel), true] : ["Settings", "", data.state && settingsPage];
+}
+
+function render() {
+  const [title, hint, content, nested] = page();
+  const focus = document.activeElement?.dataset?.focus;
+  if (focus === "search" && content === settingsPage) {  // don't interrupt typing
+    $("results").replaceChildren(...settingsList());
+    markLong();
+    return;
+  }
+  const back = el("button", {className: "back"}, icon("back"), "Settings");
+  back.onclick = () => { location.hash = "settings"; };
+  $("header").replaceChildren(...(nested ? [back] : []), el("h1", {textContent: title}), ...(hint ? [el("p", {className: "hint", textContent: hint})] : []));
+  $("main").replaceChildren(...(content ? content() : [el("p", {className: "hint", style: "margin: 4px", textContent: "Loading…"})]));
+  markLong();
+  const {tab} = route();
+  for (const button of $("tabs").children) {
+    if (button.id === `tab-${tab}`) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  if (focus) {
+    [...document.querySelectorAll("[data-focus]")].find(n => n.dataset.focus === focus)?.focus({preventScroll: true});
+  }
+}
+
+$("tabs").append(...TABS.map(([id, label]) => {
+  const button = el("button", {id: `tab-${id}`}, icon(id), label);
+  button.onclick = () => {
+    if (id === "settings") query = "";
+    button.focus();  // Safari doesn't, and a focused search isn't rendered again
+    if (location.hash === `#${id}`) { render(); window.scrollTo(0, 0); }
+    else location.hash = id;
+  };
+  return button;
+}));
+
+// the phone's back gesture works too, since every page has its own address
+const scrolls = new Map();
+let shown = location.hash;
+history.scrollRestoration = "manual";
+window.addEventListener("scroll", () => { if (shown === location.hash) scrolls.set(shown, window.scrollY); }, {passive: true});
+window.addEventListener("resize", markLong);
+window.addEventListener("hashchange", () => {
+  flush();
+  const nested = shown.includes("/");
+  shown = location.hash;
+  message("");
+  render();
+  window.scrollTo(0, nested && !shown.includes("/") ? scrolls.get(shown) || 0 : 0);
+  refresh();
+});
 document.addEventListener("visibilitychange", () => document.hidden ? flush() : refresh());
 setInterval(refresh, REFRESH);
+render();
 refresh();
 </script>
 </body>

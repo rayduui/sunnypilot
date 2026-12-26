@@ -44,16 +44,17 @@ class PhoneSettings:
     for panel in self._schema["panels"]:
       # panels like the models have their own page in sunnylink, their settings alone aren't enough
       if panel.get("remote_configurable"):
-        panels.append((panel["label"], panel["order"], panel.get("sections", [])))
+        panels.append((panel, panel["order"], panel.get("sections", [])))
     brand = self._schema["vehicle_settings"].get(capabilities["brand"])
     if brand:
-      panels.append((brand["title"], math.inf, [{"title": "", "items": brand["items"]}]))
+      vehicle = {"id": "vehicle", "label": brand["title"], "description": "Only for this make of car"}
+      panels.append((vehicle, math.inf, [{"title": "", "items": brand["items"]}]))
 
     result = []
-    for label, _, sections in sorted(panels, key=lambda p: p[1]):
+    for panel, _, sections in sorted(panels, key=lambda p: p[1]):
       groups = [group for section in sections for group in self._groups(section, capabilities)]
       if groups:
-        result.append({"label": label, "groups": groups})
+        result.append({"id": panel["id"], "label": panel["label"], "description": panel.get("description") or "", "groups": groups})
     return {"offroad": self._offroad, "panels": result}
 
   def change(self, key: Any, value: Any) -> None:

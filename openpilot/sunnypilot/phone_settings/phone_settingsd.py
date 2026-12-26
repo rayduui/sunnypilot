@@ -14,6 +14,7 @@ from pathlib import Path
 from socketserver import TCPServer
 
 from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.phone_settings.information import PhoneInformation
 from openpilot.sunnypilot.phone_settings.link import PORT, get_token, lan_address
 from openpilot.sunnypilot.phone_settings.settings import PhoneSettings, SettingsError
 
@@ -39,6 +40,10 @@ class SettingsHandler(BaseHTTPRequestHandler):
       self._send(200, "text/html; charset=utf-8", PAGE_FILE.read_bytes())
     elif path == "state":
       self._send_json(200, self._server.settings.state())
+    elif path == "information":
+      self._send_json(200, self._server.information.state())
+    elif path == "drives":
+      self._send_json(200, self._server.information.drives())
     else:
       self._send_json(404, {"error": "Not found"})
 
@@ -87,9 +92,10 @@ class SettingsHandler(BaseHTTPRequestHandler):
 class SettingsServer(ThreadingHTTPServer):
   daemon_threads = True
 
-  def __init__(self, address: tuple[str, int], token: str, settings: PhoneSettings):
+  def __init__(self, address: tuple[str, int], token: str, settings: PhoneSettings, information: PhoneInformation):
     self.token = token
     self.settings = settings
+    self.information = information
     self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
     super().__init__(address, SettingsHandler)
 
@@ -128,6 +134,7 @@ class SettingsServer(ThreadingHTTPServer):
 def main() -> None:
   token = get_token()
   settings = PhoneSettings()
+  information = PhoneInformation()
   server: SettingsServer | None = None
   current: str | None = None
   try:
@@ -141,7 +148,7 @@ def main() -> None:
         current = None
         if address is not None:
           try:
-            server = SettingsServer((address, PORT), token, settings)
+            server = SettingsServer((address, PORT), token, settings, information)
             server.start()
             current = address
           except OSError:
