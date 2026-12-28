@@ -122,9 +122,9 @@
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const REFRESH = 5000, TIMEOUT = 6000, DRIVES_TIMEOUT = 30000, STEP_DELAY = 500, HOLD_DELAY = 450, HOLD_REPEAT = 90;
+const REFRESH = 5000, TIMEOUT = 6000, DRIVES_TIMEOUT = 30000, READING_REFRESH = 1000, STEP_DELAY = 500, HOLD_DELAY = 450, HOLD_REPEAT = 90;
 const LOST = "Can't reach the device. It has to be on the same Wi-Fi and not driving.";
-const data = {state: null, information: null, drives: null};
+const data = {state: null, information: null, drives: null, drive: null};
 let busy = 0, version = 0, query = "";
 let pending = null;  // the stepper value that isn't sent yet
 let holding = false;
@@ -181,6 +181,7 @@ function duration(seconds) {
   if (days) return `${days} d ${hours % 24} h`;
   return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
 }
+const clock = timestamp => new Date(timestamp * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
 function ago(timestamp) {
   const minutes = Math.floor((Date.now() / 1000 - timestamp) / 60);
   if (minutes < 1) return "just now";
@@ -204,14 +205,24 @@ async function request(path, options = {}, timeout = TIMEOUT) {
 }
 
 async function refresh() {
-  const before = version, {tab} = route();
-  const name = {info: "information", settings: "state", drives: "drives"}[tab];
+  const before = version, {tab, panel} = route(), address = location.hash;
+  const drive = tab === "drives" && panel;
+  if (drive && data.drive?.name === panel && data.drive.done) return;  // it doesn't change anymore
+  const name = drive ? "drive" : {info: "information", settings: "state", drives: "drives"}[tab];
   if (loading.has(name) || busy || pending || holding || document.hidden) return;
   loading.add(name);
   try {
-    const result = await request(name, {}, name === "drives" ? DRIVES_TIMEOUT : TIMEOUT);
-    if (!result.ok) throw new Error();
-    if (before === version && !busy && !pending && !holding) {  // nothing was changed since
+    const result = await request(drive ? `drive/${panel}` : name, {}, tab === "drives" ? DRIVES_TIMEOUT : TIMEOUT);
+    if (drive && location.hash !== address) {
+      setTimeout(refresh);  // another page is open by now
+    } else if (drive) {
+      message("");
+      data.drive = result.ok ? {...result.data, name: panel} : {name: panel, done: true, error: result.data.error};
+      render();
+      if (!data.drive.done) setTimeout(refresh, READING_REFRESH);
+    } else if (!result.ok) {
+      throw new Error();
+    } else if (before === version && !busy && !pending && !holding) {  // nothing was changed since
       if (route().tab === tab) message(name === "state" && !result.data.offroad ? "Settings can't be changed while driving" : "");
       if (JSON.stringify(result.data) !== JSON.stringify(data[name])) {
         data[name] = result.data;
@@ -470,6 +481,22 @@ function infoPage() {
 
 // *** drives ***
 
+function drivePage() {
+  const {done, read, logs, error, summary: s} = data.drive;
+  if (error) return [el("p", {className: "hint", textContent: error})];
+  if (!done) return [el("p", {className: "hint", textContent: `Reading the logs… ${read} of ${logs}`})];
+  if (!s) return [el("p", {className: "hint", textContent: "This drive has no logs that can be read."})];
+  const tile = (value, name) => el("div", {}, el("b", {textContent: value}), el("span", {textContent: name}));
+  const speed = s.metric ? "km/h" : "mph";
+  return [
+    el("div", {className: "card tiles"}, tile(s.distance.toFixed(1), s.metric ? "km" : "miles"), tile(`${s.engaged}%`, "engaged"), tile(duration(s.seconds), "driven")),
+    ...facts("Driving", [["Takeovers", number(s.takeovers)], ["Hard brakes", number(s.hard_brakes)],
+      ["Average speed", `${s.average_speed} ${speed}`], ["Top speed", `${s.top_speed} ${speed}`]]),
+    el("p", {className: "hint", style: "margin: 12px 4px 0", textContent: "A takeover is when sunnypilot stopped steering or controlling the speed, also when you turned it off. " +
+      "Hard brakes count whoever braked." + (s.missing ? ` ${s.missing} min of this drive can't be read and isn't included.` : "")}),
+  ];
+}
+
 function drivesPage() {
   const {count, drives} = data.drives;
   if (!count) return [el("p", {className: "hint", textContent: "No drives are stored on the device."})];
@@ -479,11 +506,8 @@ function drivesPage() {
     if (!days.has(day)) days.set(day, []);
     days.get(day).push(drive);
   }
-  const drive = d => el("div", {className: "item"},
-    el("div", {className: "row"},
-      el("div", {}, el("div", {textContent: new Date(d.start * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}),
-         el("div", {className: "hint", textContent: [size(d.size), d.bookmarks ? `${d.bookmarks} bookmarked` : "", d.external ? "external storage" : ""].filter(Boolean).join(" · ")})),
-      el("span", {textContent: duration(d.seconds)})));
+  const drive = d => link("drives", clock(d.start),
+    [duration(d.seconds), size(d.size), d.bookmarks ? `${d.bookmarks} bookmarked` : "", d.external ? "external storage" : ""].filter(Boolean).join(" · "), `drives/${d.name}`);
   return [
     ...[...days].flatMap(([day, list]) => [el("h2", {textContent: day}), el("div", {className: "card"}, ...list.map(drive))]),
     el("p", {className: "hint", style: "margin: 16px 4px 0", textContent:
@@ -500,6 +524,11 @@ function route() {
 
 function page() {
   const {tab, panel: id} = route();
+  if (tab === "drives" && id) {
+    const drive = data.drives?.drives.find(d => d.name === id);
+    const day = drive && new Date(drive.start * 1000).toLocaleDateString([], {weekday: "long", day: "numeric", month: "long"});
+    return [drive ? clock(drive.start) : "Drive", day || "", data.drive?.name === id && drivePage, true];
+  }
   if (tab === "drives") {
     const all = data.drives;
     return ["Drives", all?.count ? `${number(all.count)} stored, ${duration(all.seconds)}, ${size(all.size)}` : "", all && drivesPage];
@@ -517,8 +546,8 @@ function render() {
     markLong();
     return;
   }
-  const back = el("button", {className: "back"}, icon("back"), "Settings");
-  back.onclick = () => { location.hash = "settings"; };
+  const back = el("button", {className: "back"}, icon("back"), TABS.find(([id]) => id === route().tab)[1]);
+  back.onclick = () => { location.hash = route().tab; };
   $("header").replaceChildren(...(nested ? [back] : []), el("h1", {textContent: title}), ...(hint ? [el("p", {className: "hint", textContent: hint})] : []));
   $("main").replaceChildren(...(content ? content() : [el("p", {className: "hint", style: "margin: 4px", textContent: "Loading…"})]));
   markLong();

@@ -10,6 +10,7 @@ import socket
 import stat
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -20,6 +21,7 @@ from unittest import mock
 from opendbc.car.structs import car
 from openpilot.cereal import log, messaging
 from openpilot.common.params import Params
+from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tests.test_route_info import make_qlog
 from openpilot.sunnypilot.phone_settings import information as phone_information, settings as phone_settings
 from openpilot.sunnypilot.phone_settings.information import MAX_DRIVES, PhoneInformation
 from openpilot.sunnypilot.phone_settings.link import get_token
@@ -241,6 +243,35 @@ class TestPhoneInformation(PhoneSettingsTestCase):
       self.assertIs(self.information.drives(), drives)
       find.assert_not_called()
 
+  def wait_for(self, name: str) -> dict:
+    end = time.monotonic() + 30
+    while time.monotonic() < end:
+      drive = self.information.drive(name)
+      assert drive is not None
+      if drive["done"]:
+        return drive
+      time.sleep(0.05)
+    self.fail("not done in time")
+
+  def test_drive(self):
+    self.addCleanup(self.information.stop)
+    self.params.put_bool("IsMetric", True, block=True)
+    for name, segment, data in (("2026-12-24--10-00-00", 0, make_qlog()), ("2026-12-24--10-00-00", 2, b"broken"), ("2026-12-24--11-00-00", 0, None)):
+      folder = self.logs / f"{name}--{segment}"
+      folder.mkdir()
+      (folder / "qcamera.ts").touch()
+      if data is not None:
+        (folder / "qlog").write_bytes(data)
+    drive = self.wait_for("2026-12-24--10-00-00")
+    json.dumps(drive)
+    summary = drive["summary"]
+    self.assertAlmostEqual(summary["distance"], 0.2, places=2)
+    self.assertEqual((summary["average_speed"], summary["top_speed"], summary["takeovers"], summary["hard_brakes"]), (72, 72, 0, 0))
+    self.assertAlmostEqual(summary["engaged"], 50, delta=2)
+    self.assertNotIn("summary", self.wait_for("2026-12-24--11-00-00"))
+    for name in ("", "2026-12-24--12-00-00", "../params"):
+      self.assertIsNone(self.information.drive(name))
+
 
 class TestServer(PhoneSettingsTestCase):
   def setUp(self):
@@ -270,7 +301,7 @@ class TestServer(PhoneSettingsTestCase):
       self.assertEqual((status, json.loads(data)["alerts"]), (200, []))
       status, data = self.request(f"/{TOKEN}/drives")
       self.assertEqual((status, json.loads(data)["count"]), (200, 0))
-    for path in ("/information", "/wrong/information", "/drives", "/wrong/drives"):
+    for path in ("/information", "/wrong/information", "/drives", "/wrong/drives", "/wrong/drive/x", f"/{TOKEN}/drive/x", f"/{TOKEN}/drive/"):
       self.assertEqual(self.request(path)[0], 404)
 
   def test_needs_the_token(self):

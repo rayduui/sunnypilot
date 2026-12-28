@@ -22,11 +22,13 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.alertmanager import OFFROAD_ALERTS
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.route_library import SEGMENT_SECONDS, Route, find_routes
+from openpilot.selfdrive.ui.sunnypilot.layouts.settings.route_info import RouteInfoLoader, qlog_file
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities
 
 MAX_DRIVES = 50  # shown, the totals are of all of them
 DRIVES_INTERVAL = 30  # seconds, finding them looks at every stored file
+SUMMARY_TIMEOUT = 5  # seconds without a phone asking until another drive can be read
 HTML_TAG = re.compile(r"<[^>]+>")
 
 
@@ -38,6 +40,11 @@ class PhoneInformation:
     self._lock = threading.Lock()
     self._drives: dict = {}
     self._drives_time = -math.inf
+    self._routes: dict[str, Route] = {}
+    self._summary_lock = threading.Lock()
+    self._loader = RouteInfoLoader()
+    self._summary_route: Route | None = None
+    self._summary_time = -math.inf
 
   def state(self) -> dict:
     parts: dict[str, Callable[[], Any]] = {
@@ -59,8 +66,41 @@ class PhoneInformation:
         routes = find_routes()
         self._drives = {"count": len(routes), "size": sum(r.size for r in routes), "seconds": sum(map(_stored_seconds, routes)),
                         "drives": [self._drive(r) for r in routes[:MAX_DRIVES]]}
+        self._routes = {r.name: r for r in routes}
         self._drives_time = time.monotonic()
       return self._drives
+
+  def drive(self, name: str) -> dict | None:
+    """What happened on a drive, None if it isn't stored. Its logs are read in the background, ask again until it's done."""
+    self.drives()
+    route = self._routes.get(name)
+    if route is None:
+      return None
+    logs = sum(qlog_file(s) is not None and not s.recording for s in route.segments)
+    with self._summary_lock:
+      now = time.monotonic()
+      if route != self._summary_route:
+        # one at a time, or two phones would keep stopping each other's
+        if not self._loader.info.complete and now - self._summary_time < SUMMARY_TIMEOUT:
+          return {"done": False, "read": 0, "logs": logs}
+        self._summary_route = route
+        self._loader.load(route)
+      self._summary_time = now
+      info = self._loader.info
+    result: dict[str, Any] = {"done": info.complete, "read": len(info.segments), "logs": logs}
+    if info.complete and info.segments:
+      metric = self._params.get_bool("IsMetric")
+      speed = CV.MS_TO_KPH if metric else CV.MS_TO_MPH
+      result["summary"] = {
+        "metric": metric, "seconds": info.length, "distance": info.distance / 1000 * (1 if metric else CV.KPH_TO_MPH),
+        "engaged": round(info.engaged_fraction * 100), "takeovers": info.takeovers, "hard_brakes": info.hard_brakes,
+        "average_speed": round(info.average_speed * speed), "top_speed": round(info.max_speed * speed),
+        "missing": route.first + route.missing + sum(s.number not in info.segments for s in route.segments),
+      }
+    return result
+
+  def stop(self) -> None:
+    self._loader.cancel()
 
   @staticmethod
   def _drive(route: Route) -> dict:

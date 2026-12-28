@@ -6,9 +6,11 @@ See the LICENSE.md file in the root directory for more details.
 """
 import bz2
 import json
+import math
 import subprocess
 import sys
 import threading
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from functools import cached_property
@@ -28,7 +30,15 @@ MIN_YEAR = 2024  # the clock isn't set yet if it's before this
 SAMPLE_RATE = 4  # per second, for what changes quickly
 MAX_SET_SPEED = 255  # km/h, means that it isn't set
 
+HARD_BRAKE = -3.0  # m/s^2, for this many samples in a row
+HARD_BRAKE_SAMPLES = 2
+HARD_BRAKE_END = -2.0  # m/s^2, it's still the same one until it's less than this
+TAKEOVER_SAMPLES = 2 * SAMPLE_RATE  # steering and speed that are taken over within this are one takeover
+
 DISENGAGED = "disengaged"
+# What it controls. An override isn't here, since it can go on after that
+CONTROLS = {DISENGAGED: frozenset(), "engaged": frozenset(("lateral", "longitudinal")), "lat_only": frozenset(("lateral",)),
+            "long_only": frozenset(("longitudinal",))}
 LEFT_BLINKER = 1
 RIGHT_BLINKER = 2
 
@@ -60,6 +70,7 @@ class SegmentInfo:
   set_speeds: list[float | None] = field(default_factory=list)  # km/h
   statuses: list[str | None] = field(default_factory=list)
   blinkers: list[int | None] = field(default_factory=list)
+  accelerations: list[float | None] = field(default_factory=list)  # m/s^2, the lowest
   # for each second
   positions: list[tuple[float, float] | None] = field(default_factory=list)
   roads: list[str | None] = field(default_factory=list)
@@ -120,6 +131,27 @@ class RouteInfo:
   def engaged_fraction(self) -> float:
     return self._sum("engaged_time") / self.length if self.length > 0 else 0.0
 
+  def _runs(self, attribute: str) -> list[list]:
+    """The samples of segments that follow each other, put together. A missing segment starts a new list."""
+    runs: list[list] = []
+    previous = None
+    for number, segment in sorted(self.segments.items()):
+      if previous is None or number != previous + 1:
+        runs.append([])
+      runs[-1] += getattr(segment, attribute)[:SEGMENT_SECONDS * SAMPLE_RATE]
+      previous = number
+    return runs
+
+  @cached_property
+  def takeovers(self) -> int:
+    """How often it stopped controlling the steering or the speed."""
+    return sum(count_takeovers(run) for run in self._runs("statuses"))
+
+  @cached_property
+  def hard_brakes(self) -> int:
+    """By anyone, also while it wasn't engaged."""
+    return sum(count_hard_brakes(run) for run in self._runs("accelerations"))
+
   @cached_property
   def engaged_spans(self) -> list[tuple[int, int, int]]:
     """Where it was engaged: the segment, and the first and last second in it."""
@@ -172,6 +204,34 @@ def to_datetime(timestamp: float | None) -> datetime | None:
   return None if timestamp is None else datetime.fromtimestamp(timestamp, UTC).astimezone()
 
 
+def count_takeovers(statuses: Sequence[str | None]) -> int:
+  count = 0
+  last = -TAKEOVER_SAMPLES
+  controls: frozenset[str] = frozenset()
+  for i, status in enumerate(statuses):
+    if status is None or (now := CONTROLS.get(status)) is None:
+      continue
+    if controls - now:
+      if i - last >= TAKEOVER_SAMPLES:
+        count += 1
+      last = i
+    controls = now
+  return count
+
+
+def count_hard_brakes(accelerations: Sequence[float | None]) -> int:
+  count = samples = 0
+  braking = False
+  for acceleration in accelerations:
+    samples = samples + 1 if acceleration is not None and acceleration <= HARD_BRAKE else 0
+    if samples >= HARD_BRAKE_SAMPLES and not braking:
+      braking = True
+      count += 1
+    elif acceleration is None or acceleration > HARD_BRAKE_END:
+      braking = False
+  return count
+
+
 def read_log(path: Path) -> bytes:
   data = path.read_bytes()
   if path.suffix == ".zst":
@@ -211,7 +271,7 @@ def parse_qlog(data: bytes) -> SegmentInfo:
   from openpilot.cereal import log
 
   info = SegmentInfo()
-  samples: dict[str, dict[int, Any]] = {name: {} for name in ("speeds", "set_speeds", "statuses", "blinkers", "engaged", "positions", "roads")}
+  samples: dict[str, dict[int, Any]] = {name: {} for name in ("speeds", "set_speeds", "statuses", "blinkers", "accelerations", "engaged", "positions", "roads")}
   start = last = None  # seconds since boot
   boot_time = gps_boot_time = None  # unix time
   last_speed: tuple[float, float] | None = None
@@ -248,6 +308,7 @@ def parse_qlog(data: bytes) -> SegmentInfo:
         set_speed = car_state.vCruiseCluster
         samples["speeds"][index] = shown_speed
         samples["set_speeds"][index] = set_speed if 0 < set_speed < MAX_SET_SPEED else None
+        samples["accelerations"][index] = min(car_state.aEgo, samples["accelerations"].get(index, math.inf))
         samples["blinkers"][index] = LEFT_BLINKER * car_state.leftBlinker + RIGHT_BLINKER * car_state.rightBlinker
       elif which == "selfdriveStateSP":
         mads = event.selfdriveStateSP.mads

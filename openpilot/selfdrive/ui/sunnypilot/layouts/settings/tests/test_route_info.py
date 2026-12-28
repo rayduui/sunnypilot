@@ -5,7 +5,9 @@ import zstandard as zstd
 
 from openpilot.cereal import log
 from openpilot.common.parameterized import parameterized
-from openpilot.selfdrive.ui.sunnypilot.layouts.settings.route_info import SAMPLE_RATE, RouteInfoLoader, SegmentInfo, parse_qlog, read_log
+from openpilot.selfdrive.ui.sunnypilot.layouts.settings.route_info import (
+  SAMPLE_RATE, RouteInfo, RouteInfoLoader, SegmentInfo, count_hard_brakes, count_takeovers, parse_qlog, read_log,
+)
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.route_library import find_routes
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tests.test_route_library import ROUTE, TempDirTestCase
 
@@ -70,6 +72,37 @@ class TestRouteInfo(TempDirTestCase):
     info = parse_qlog(data[:len(data) // 2 + 3])
     assert info.car == "TEST_CAR" and 0 < info.length < 10
     assert parse_qlog(b"") == SegmentInfo()
+
+  def test_takeovers(self):
+    second = SAMPLE_RATE
+    on, off, steering, override = (["engaged"] * 5 * second, ["disengaged"] * 5 * second, ["lat_only"] * 5 * second, ["override"] * 5 * second)
+    for statuses, count in (([], 0), ([None] * 9, 0), (off + on, 0), (on + off, 1), (on + off + on + off, 2),
+                            (on + override + on, 0), (on + override + off, 1),  # pressing the gas isn't one by itself
+                            (on + steering, 1), (steering + on, 0), (on + steering + off, 2),
+                            (on + ["lat_only"] * second + off, 1), (on + [None] * second + off, 1)):
+      with self.subTest(statuses=statuses[::second]):
+        assert count_takeovers(statuses) == count
+
+  def test_hard_brakes(self):
+    for accelerations, count in (([], 0), ([None, -4.0, None, -4.0], 0), ([0.0, -4.0, 0.0], 0), ([-4.0, -2.5, -4.0], 0), ([-3.0, -3.0], 1),
+                                 ([-4.0, -4.0, -2.5, -4.0, -4.0, 0.0], 1), ([-4.0, -4.0, 0.0, -4.0, -4.0], 2), ([-2.9] * 20, 0)):
+      with self.subTest(accelerations=accelerations):
+        assert count_hard_brakes(accelerations) == count
+
+  def test_counts_across_segments(self):
+    length = 60 * SAMPLE_RATE
+    ends = SegmentInfo(statuses=["engaged"] * (length + 3), accelerations=[0.0] * (length - 1) + [-4.0])
+    starts = SegmentInfo(statuses=["disengaged"] * length, accelerations=[-4.0] * 3 + [0.0] * (length - 3))
+    info = RouteInfo({4: starts, 3: ends})
+    assert (info.takeovers, info.hard_brakes) == (1, 1)
+    info = RouteInfo({5: starts, 3: ends})  # what happened in between isn't known
+    assert (info.takeovers, info.hard_brakes) == (0, 1)
+
+  def test_parse_accelerations(self):
+    data = b"".join(event("carState", BOOT + i / 10, vEgo=20.0, aEgo=-5.0 if 20 <= i < 30 else 0.0) for i in range(100))
+    info = parse_qlog(data)
+    assert min(a for a in info.accelerations if a is not None) == -5.0
+    assert RouteInfo({0: info}).hard_brakes == 1
 
   def add_qlog(self, number: int, data: bytes) -> Path:
     path = self.add_segment(f"{ROUTE}--{number}", "qlog.zst", "qcamera.ts")

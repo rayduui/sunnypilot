@@ -44,6 +44,9 @@ class SettingsHandler(BaseHTTPRequestHandler):
       self._send_json(200, self._server.information.state())
     elif path == "drives":
       self._send_json(200, self._server.information.drives())
+    elif path is not None and path.startswith("drive/"):
+      drive = self._server.information.drive(path.removeprefix("drive/"))
+      self._send_json(*((404, {"error": "This drive isn't stored anymore"}) if drive is None else (200, drive)))
     else:
       self._send_json(404, {"error": "Not found"})
 
@@ -155,6 +158,7 @@ def main() -> None:
             cloudlog.exception("phone settings: failed to start, trying again")
       time.sleep(ADDRESS_INTERVAL)
   finally:
+    information.stop()
     if server is not None:
       server.stop()
 

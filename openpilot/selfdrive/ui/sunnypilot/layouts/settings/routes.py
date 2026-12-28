@@ -54,6 +54,7 @@ CARD_ROW_HEIGHT = 38
 CARD_FONT_SIZE = 29
 TILE_HEIGHT = 96
 TILE_SPACING = 12
+TILE_COLUMNS = 3
 
 TEXT_COLOR = rl.WHITE
 SUBTEXT_COLOR = rl.Color(160, 160, 160, 255)
@@ -417,7 +418,8 @@ class RoutesLayout(Widget):
     ready = info.complete and bool(info.segments)
     distance = (f"{info.distance / 1000:.1f}", "km") if ui_state.is_metric else (f"{info.distance / 1000 * CV.KPH_TO_MPH:.1f}", "mi")
     tiles = ((tr("Distance"), *distance), (tr("Engaged"), f"{info.engaged_fraction * 100:.0f}", "%"),
-             (tr("Average speed"), *self._speed(info.average_speed)), (tr("Top speed"), *self._speed(info.max_speed)))
+             (tr("Avg. speed"), *self._speed(info.average_speed)), (tr("Top speed"), *self._speed(info.max_speed)),
+             (tr("Takeovers"), str(info.takeovers), ""), (tr("Hard brakes"), str(info.hard_brakes), ""))
     return [(title, value, unit) if ready else (title, "–", "") for title, value, unit in tiles]
 
   def _info_rows(self, route: Route, info: RouteInfo) -> list[tuple[str, str]]:
@@ -463,9 +465,9 @@ class RoutesLayout(Widget):
     gui_label(rl.Rectangle(x, y + 46, width, 38), self._info_status(route, info), 31, SUBTEXT_COLOR)
     y += 98
 
-    tile_width = (width - TILE_SPACING) / 2
+    tile_width = (width - (TILE_COLUMNS - 1) * TILE_SPACING) / TILE_COLUMNS
     for i, (title, value, unit) in enumerate(self._info_tiles(info)):
-      tile = rl.Rectangle(x + i % 2 * (tile_width + TILE_SPACING), y + i // 2 * (TILE_HEIGHT + TILE_SPACING), tile_width, TILE_HEIGHT)
+      tile = rl.Rectangle(x + i % TILE_COLUMNS * (tile_width + TILE_SPACING), y + i // TILE_COLUMNS * (TILE_HEIGHT + TILE_SPACING), tile_width, TILE_HEIGHT)
       rl.draw_rectangle_rounded(tile, 0.2, 10, TILE_COLOR)
       gui_label(rl.Rectangle(tile.x + 18, tile.y + 6, tile.width - 36, 32), title, 25, SUBTEXT_COLOR)
       self._draw_value(tile.x + 18, tile.y + 34, value, unit, 50, 28)
