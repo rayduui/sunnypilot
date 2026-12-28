@@ -151,6 +151,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // --- sunnypilot params --- //
     {"ApiCache_DriveStats", {PERSISTENT, JSON}},
+    {"AlertVolumeDepart", {PERSISTENT | BACKUP, INT, "3"}},
+    {"AlertVolumeEngagement", {PERSISTENT | BACKUP, INT, "3"}},
+    {"AlertVolumeSpeedLimit", {PERSISTENT | BACKUP, INT, "3"}},
+    {"AlertVolumeTrafficCamera", {PERSISTENT | BACKUP, INT, "3"}},
     {"AutoLaneChangeBsmDelay", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"AutoLaneChangeTimer", {PERSISTENT | BACKUP, INT, "0"}},
     {"BlinkerLateralReengageDelay", {PERSISTENT | BACKUP, INT, "0"}},  // seconds

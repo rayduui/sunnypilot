@@ -115,6 +115,19 @@ class VisualsLayout(Widget):
       button_width=420,
       inline=False
     )
+    volume_levels = [lambda: tr("Off"), lambda: tr("Low"), lambda: tr("Medium"), lambda: tr("Full")]
+    self._alert_volumes = {
+      param: multiple_button_item_sp(title=title, description=description, buttons=volume_levels, param=param, inline=False)
+      for param, title, description in (
+        ("AlertVolumeEngagement", lambda: tr("Volume: Engage & Disengage"),
+         lambda: tr("How loud the chimes are when sunnypilot turns on or off. Full is the normal volume, which follows the noise in the car." +
+                    "<br>Warnings always play at full volume.")),
+        ("AlertVolumeSpeedLimit", lambda: tr("Volume: Speed Limit"), lambda: tr("How loud the chimes of Speed Limit Assist are.")),
+        ("AlertVolumeTrafficCamera", lambda: tr("Volume: Traffic Cameras"), lambda: tr("How loud the chime ahead of a traffic camera is.")),
+        ("AlertVolumeDepart", lambda: tr("Volume: Green Light & Lead Departure"),
+         lambda: tr("How loud the chime is when the light turns green or the vehicle in front starts moving.")),
+      )
+    }
     self._chevron_info = multiple_button_item_sp(
       title=lambda: tr("Display Metrics Below Chevron"),
       description="",
@@ -133,6 +146,7 @@ class VisualsLayout(Widget):
 
     items = list(self._toggles.values()) + [
       self._camera_alert,
+      *self._alert_volumes.values(),
       self._chevron_info,
       self._dev_ui_info,
     ]
@@ -145,6 +159,8 @@ class VisualsLayout(Widget):
       self._toggles[param].action_item.set_state(self._params.get_bool(param))
 
     self._camera_alert.action_item.set_selected_button(ui_state.params.get("HkCameraAlert", return_default=True))
+    for param, item in self._alert_volumes.items():
+      item.action_item.set_selected_button(ui_state.params.get(param, return_default=True))
     self._dev_ui_info.action_item.set_selected_button(ui_state.params.get("DevUIInfo", return_default=True))
 
     if ui_state.has_longitudinal_control:

@@ -83,6 +83,7 @@ class Soundd(QuietMode):
 
     self.current_alert = AudibleAlert.none
     self.current_volume = MIN_VOLUME
+    self.current_gain = 1.0  # sunnypilot: from the volume setting of the alert's type
     self.current_sound_frame = 0
 
     self.ramp_start_volume = MIN_VOLUME
@@ -133,14 +134,18 @@ class Soundd(QuietMode):
           self.pending_stop = False
           break
 
-    return ret * self.current_volume
+    return ret * self.current_volume * self.current_gain
 
   def callback(self, data_out: np.ndarray, frames: int, time, status) -> None:
     if status:
       cloudlog.warning(f"soundd stream over/underflow: {status}")
     data_out[:frames, 0] = self.get_sound_data(frames)
 
-  def update_alert(self, new_alert):
+  def update_alert(self, new_alert, gain=1.0):
+    if gain == 0.0:
+      new_alert = AudibleAlert.none  # turned off, so the next alert isn't mistaken for the same one
+    if new_alert != AudibleAlert.none:
+      self.current_gain = gain
     current_alert_played_once = self.current_alert == AudibleAlert.none or self.current_sound_frame >= len(self.loaded_sounds[self.current_alert])
     # let looping sounds finish the current loop instead of cutting off mid tone
     if new_alert == AudibleAlert.none and self.current_alert != AudibleAlert.none and sound_list[self.current_alert][1] is None:
@@ -161,7 +166,7 @@ class Soundd(QuietMode):
   def get_audible_alert(self, sm):
     if sm.updated['selfdriveState']:
       new_alert = sm['selfdriveState'].alertSound.raw
-      self.update_alert(new_alert)
+      self.update_alert(new_alert, self.alert_volume.gain(sm['selfdriveState'].alertType, new_alert))
     elif check_selfdrive_timeout_alert(sm):
       self.update_alert(AudibleAlert.warningImmediateSystem)
       self.selfdrive_timeout_alert = True

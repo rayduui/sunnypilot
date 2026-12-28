@@ -124,3 +124,60 @@ sections:
     widget: toggle
     title: Tesla Rainbow Mode
     description: Display a rainbow effect on the path the model wants to take. It does not affect driving in any way.
+- id: alert_volumes
+  title: Alert Volume
+  description: Full is the normal volume, which follows the noise in the car. Warnings always play at full volume.
+  items:
+  - key: AlertVolumeEngagement
+    widget: option
+    title: 'Volume: Engage & Disengage'
+    description: How loud the chimes are when sunnypilot turns on or off. Full is the normal volume, which follows the noise
+      in the car. Warnings always play at full volume.
+    options:
+    - value: 0
+      label: 'Off'
+    - value: 1
+      label: Low
+    - value: 2
+      label: Medium
+    - value: 3
+      label: Full
+  - key: AlertVolumeSpeedLimit
+    widget: option
+    title: 'Volume: Speed Limit'
+    description: How loud the chimes of Speed Limit Assist are.
+    options:
+    - value: 0
+      label: 'Off'
+    - value: 1
+      label: Low
+    - value: 2
+      label: Medium
+    - value: 3
+      label: Full
+  - key: AlertVolumeTrafficCamera
+    widget: option
+    title: 'Volume: Traffic Cameras'
+    description: How loud the chime ahead of a traffic camera is.
+    options:
+    - value: 0
+      label: 'Off'
+    - value: 1
+      label: Low
+    - value: 2
+      label: Medium
+    - value: 3
+      label: Full
+  - key: AlertVolumeDepart
+    widget: option
+    title: 'Volume: Green Light & Lead Departure'
+    description: How loud the chime is when the light turns green or the vehicle in front starts moving.
+    options:
+    - value: 0
+      label: 'Off'
+    - value: 1
+      label: Low
+    - value: 2
+      label: Medium
+    - value: 3
+      label: Full

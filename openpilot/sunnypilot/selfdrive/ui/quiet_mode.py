@@ -6,6 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 from openpilot.cereal import log
 from openpilot.common.params import Params
+from openpilot.sunnypilot.selfdrive.ui.alert_volume import AlertVolume
 
 AudibleAlert = log.SelfdriveState.AudibleAlert
 
@@ -22,12 +23,14 @@ class QuietMode:
   def __init__(self):
     self.params = Params()
     self.enabled: bool = self.params.get_bool("QuietMode")
+    self.alert_volume = AlertVolume(self.params)
     self._frame = 0
 
   def load_param(self) -> None:
     self._frame += 1
     if self._frame % 50 == 0:  # 2.5 seconds
       self.enabled = self.params.get_bool("QuietMode")
+      self.alert_volume.load()
 
   def should_play_sound(self, current_alert: int) -> bool:
     """
