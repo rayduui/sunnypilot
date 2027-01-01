@@ -185,11 +185,11 @@ class TestPhoneInformation(PhoneSettingsTestCase):
     self.assertEqual(state["software"]["version"], "1.2.3")
 
   def test_alerts(self):
-    for key, extra in (("Offroad_TemperatureTooHigh", "80C"), ("Offroad_TiciSupport", "main"), ("Offroad_Pairing", "")):
+    for key, extra in (("Offroad_TemperatureTooHigh", "80C"), ("Offroad_ExcessiveActuation", "lateral"), ("Offroad_Pairing", "")):
       self.params.put(key, {"text": "", "severity": 0, "extra": extra}, block=True)
     alerts = self.information.state()["alerts"]
-    self.assertEqual([(a["key"], a["severe"]) for a in alerts], [("Offroad_TiciSupport", True), ("Offroad_TemperatureTooHigh", False)])
-    self.assertIn("version of main branch", alerts[0]["text"])
+    self.assertEqual([(a["key"], a["severe"]) for a in alerts], [("Offroad_ExcessiveActuation", True), ("Offroad_TemperatureTooHigh", False)])
+    self.assertIn("Excessive lateral actuation", alerts[0]["text"])
     self.assertIn("80C", alerts[1]["text"])
 
   def test_car(self):
@@ -222,6 +222,7 @@ class TestPhoneInformation(PhoneSettingsTestCase):
     for status, known in (("uncalibrated", False), ("calibrated", True)):
       message.extrinsicsCalibration.calStatus = getattr(log.ExtrinsicsCalibration.Status, status)
       self.params.put("CalibrationParams", message.to_bytes(), block=True)
+      message.clear_write_flag()
       calibration = self.information.state()["calibration"]
       self.assertEqual(calibration is not None, known)
     self.assertAlmostEqual(calibration["pitch"], 2, places=3)
