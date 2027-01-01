@@ -125,16 +125,19 @@ class TestTelemetry(OpenpilotTestCase):
   def test_driving_data_ends_with_the_drive(self, mocker):
     sm = mocker.patch.object(telemetry.messaging, "SubMaster").return_value
     states = {name: mocker.MagicMock() for name in ("deviceState", "carState", "selfdriveState", "selfdriveStateSP", "onroadEvents")}
+    states["liveMapDataSP"] = custom.LiveMapDataSP.new_message(speedLimit=13.89, speedLimitValid=True).as_reader()
     states["carState"].vEgo, states["carState"].aEgo, states["carState"].vCruise = 20.0, 0.0, 100.0
     sm.__getitem__.side_effect = states.__getitem__
-    sm.valid = {"deviceState": True, "carState": True, "selfdriveState": False, "gpsLocationExternal": False, "gpsLocation": False}
+    sm.valid = {"deviceState": True, "carState": True, "selfdriveState": False, "gpsLocationExternal": False, "gpsLocation": False,
+                "liveMapDataSP": True}
+    sm.alive = {"liveMapDataSP": True}
     hub = TelemetryHub()
     worker = telemetry.CerealTelemetryWorker(mocker.MagicMock(), hub)
     seen = []
     mocker.patch.object(telemetry, "WORKER_PERIOD", 0)
 
     def step(_):
-      seen.append(hub._latest["driving"])
+      seen.append((hub._latest["driving"], hub._latest["map"]))
       states["deviceState"].started = False
       if len(seen) == 2:
         worker._stop.set()
@@ -143,5 +146,19 @@ class TestTelemetry(OpenpilotTestCase):
     states["deviceState"].startedMonoTime = 1
     mocker.patch.object(worker._stop, "wait", side_effect=step)
     worker._run()
-    assert seen[0]["v_ego"] == 20.0 and seen[1] is None
-    assert hub._latest == {"trip": None, "driving": None}
+    assert seen[0][0]["v_ego"] == 20.0 and seen[0][1]["speed_limit"] == 13.89
+    assert seen[1] == (None, None)
+    assert hub._latest == {"trip": None, "driving": None, "map": None}
+
+  def test_map_snapshot(self):
+    empty = telemetry.map_snapshot(custom.LiveMapDataSP.new_message(speedLimit=13.89, speedLimitAhead=8.33).as_reader())
+    assert empty == {"speed_limit": None, "next_speed_limit": None, "next_speed_limit_distance": None, "road_name": "", "camera": None}
+
+    full = telemetry.map_snapshot(custom.LiveMapDataSP.new_message(
+      speedLimit=13.89, speedLimitValid=True, speedLimitAhead=8.33, speedLimitAheadValid=True, speedLimitAheadDistance=300.4, roadName="彌敦道 Nathan Road",
+      trafficCamera={"valid": True, "kind": "redLight", "distance": 210.6},
+    ).as_reader())
+    assert json.loads(json.dumps(full)) == {
+      "speed_limit": 13.89, "next_speed_limit": 8.33, "next_speed_limit_distance": 300, "road_name": "彌敦道 Nathan Road",
+      "camera": {"kind": "redLight", "distance": 211, "speed_limit": None},
+    }

@@ -16,7 +16,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.ui.engagement import engagement_status
 from openpilot.sunnypilot.system.ble.trip_tracker import TripTracker
 
-AVAILABLE_TOPICS = ("trip", "driving")
+AVAILABLE_TOPICS = ("trip", "driving", "map")
 MIN_HZ = 0.2
 MAX_HZ = 1.0  # the daemon drains on its 1 Hz tick
 DEFAULT_HZ = 1.0
@@ -29,6 +29,22 @@ class _Sub:
   last_sent: float = 0.0
   dirty: bool = True
   last_ended_trip_id: str | None = None
+
+
+def map_snapshot(live_map) -> dict:
+  """What mapd knows about the road, for display only. Speeds in m/s, distances in m, None when unknown."""
+  camera = live_map.trafficCamera
+  return {
+    "speed_limit": round(float(live_map.speedLimit), 2) if live_map.speedLimitValid else None,
+    "next_speed_limit": round(float(live_map.speedLimitAhead), 2) if live_map.speedLimitAheadValid else None,
+    "next_speed_limit_distance": round(float(live_map.speedLimitAheadDistance)) if live_map.speedLimitAheadValid else None,
+    "road_name": str(live_map.roadName),
+    "camera": {
+      "kind": str(camera.kind),
+      "distance": round(float(camera.distance)),
+      "speed_limit": round(float(camera.speedLimit), 2) or None,
+    } if camera.valid else None,
+  }
 
 
 class TelemetryHub:
@@ -169,6 +185,7 @@ class CerealTelemetryWorker:
   def _run(self) -> None:
     sm = messaging.SubMaster([
       "deviceState", "carState", "selfdriveState", "selfdriveStateSP", "onroadEvents", "gpsLocationExternal", "gpsLocation",
+      "liveMapDataSP",
     ])
     while not self._stop.is_set():
       try:
@@ -208,6 +225,10 @@ class CerealTelemetryWorker:
           })
         else:
           self._hub.update_topic("driving", None)
+
+        # valid only with a GPS fix: an old limit would belong to another road
+        map_ok = started and sm.alive["liveMapDataSP"] and sm.valid["liveMapDataSP"]
+        self._hub.update_topic("map", map_snapshot(sm["liveMapDataSP"]) if map_ok else None)
       except Exception:
         cloudlog.exception("ble telemetry: worker step failed")
       self._stop.wait(WORKER_PERIOD)
